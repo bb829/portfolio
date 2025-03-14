@@ -1,0 +1,165 @@
+<template>
+    <div class="introSequence">
+        <div class="three-container">
+            <div ref="canvasContainer" class="canvas-container"></div>
+        </div>
+    </div>
+</template>
+
+<script>
+import { markRaw } from 'vue';
+import * as THREE from 'three';
+import { gsap } from 'gsap';
+
+export default {
+    name: 'introSequence',
+    data() {
+        return {
+            points: null, // Only the parts of Three.js you need to track (points in this case)
+            audio: null,
+        };
+    },
+    mounted() {
+        // Ensure Three.js is initialized after DOM is ready
+        this.playAudio();
+        this.$nextTick(() => {
+            this.initThree();
+            this.animate();
+            this.flickerScreen();
+        });
+    },
+    methods: {
+        initThree() {
+            // 1. Set up the scene, camera, and renderer (mark them as raw to avoid reactivity)
+            const scene = markRaw(new THREE.Scene());
+            const camera = markRaw(new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000));
+            const renderer = markRaw(new THREE.WebGLRenderer());
+            renderer.setSize(window.innerWidth, window.innerHeight);
+
+            // Attach the renderer to the DOM container (no reactivity)
+            const canvasContainer = this.$refs.canvasContainer;
+            if (canvasContainer) {
+                canvasContainer.appendChild(renderer.domElement);
+            }
+
+            // 2. Create a group of points with random scattering
+            const geometry = new THREE.BufferGeometry();
+            const numPoints = 1000; // Adjust number of points as needed
+            const positions = [];
+            const maxRadius = 500; // Adjust radius for full-screen coverage
+
+            // Generate random positions within a sphere but covering the whole screen
+            for (let i = 0; i < numPoints; i++) {
+                const x = Math.random() * 2 - 1; // Random position in X direction (-1 to 1)
+                const y = Math.random() * 2 - 1; // Random position in Y direction (-1 to 1)
+                const z = Math.random() * 2 - 1; // Random position in Z direction (-1 to 1)
+
+                // Normalize the random position to ensure all points stay within the radius
+                const length = Math.sqrt(x * x + y * y + z * z);
+                const scale = maxRadius / length;
+                positions.push(x * scale, y * scale, z * scale);
+            }
+
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+
+            const material = new THREE.PointsMaterial({ color: 0xFFFFFF, size: 2 });
+            this.points = markRaw(new THREE.Points(geometry, material));
+            scene.add(this.points);
+
+            // 3. Set up camera position
+            camera.position.z = 800; // Adjust camera position to cover the entire area
+
+            // 4. Store non-reactive Three.js objects
+            this._scene = scene;
+            this._camera = camera;
+            this._renderer = renderer;
+        },
+        animate() {
+            const animateLoop = () => {
+                requestAnimationFrame(animateLoop);
+
+                // Apply slower rotation to the points for the animation effect
+                if (this.points) {
+                    this.points.rotation.x += 0.001; // Slow down the rotation
+                    this.points.rotation.y += 0.001; // Slow down the rotation
+                }
+
+                // Render the scene and camera
+                if (this._renderer && this._scene && this._camera) {
+                    try {
+                        this._renderer.render(this._scene, this._camera);
+                    } catch (error) {
+                        console.error("Error in rendering:", error);
+                    }
+                }
+            };
+
+            // Start the animation loop
+            animateLoop();
+        },
+        flickerScreen() {
+            let flickerTL = new gsap.timeline();
+            flickerTL.to('html', {
+                background: '#fff',
+                duration: 0.04,
+                ease: 'none'
+            });
+            flickerTL.to('html', {
+                background: '#000',
+                duration: 0.04,
+                ease: 'none'
+            });
+            flickerTL.to('html', {
+                background: '#fff',
+                duration: 0.04,
+                ease: 'none'
+            });
+            flickerTL.to('html', {
+                background: '#000',
+                duration: 0.04,
+                ease: 'none'
+            });
+        },
+        playAudio() {
+            // Play the intro audio (ensure the file exists and paths are correct)
+            this.audio = new Audio(require("@/assets/audio/introType_1.mp3"));
+            this.audio.play();
+        }
+    },
+    watch: {
+        // Watch for window resize and update the camera and renderer
+        '$route'() {
+            if (this._renderer && this._camera) {
+                this._renderer.setSize(window.innerWidth, window.innerHeight);
+                this._camera.aspect = window.innerWidth / window.innerHeight;
+                this._camera.updateProjectionMatrix();
+            }
+        },
+    },
+    beforeUnmount() {
+        // Clean up the renderer and Three.js resources when the component is destroyed
+        if (this._renderer) {
+            this._renderer.dispose();
+        }
+        if (this.audio) {
+            this.audio.pause();
+            this.audio = null;
+        }
+    }
+};
+</script>
+
+<style scoped>
+.introSequence {
+    width: 100%;
+    height: 100%;
+    position: absolute;
+}
+
+.canvas-container {
+    width: 100%;
+    height: 100%;
+    position: absolute;
+    overflow: hidden;
+}
+</style>

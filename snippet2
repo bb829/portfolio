@@ -1,0 +1,171 @@
+<template>
+    <div class="introSequence">
+        <div class="three-container">
+            <div ref="canvasContainer" class="canvas-container"></div>
+        </div>
+    </div>
+</template>
+
+<script>
+import { markRaw } from 'vue';
+import * as THREE from 'three';
+import { gsap } from 'gsap';
+
+export default {
+    name: 'introSequence',
+    data() {
+        return {
+            points: null, // Store the points in the scene
+            audio: null,
+            width: window.innerWidth, // Store window width
+            height: window.innerHeight, // Store window height
+        };
+    },
+    mounted() {
+        // Ensure Three.js is initialized after DOM is ready
+        this.playAudio();
+        this.$nextTick(() => {
+            this.initThree();
+            this.animate();
+            this.flickerScreen();
+        });
+        window.addEventListener("resize", this.handleResize); // Listen for window resize
+    },
+    methods: {
+        handleResize() {
+            // Update width and height when window is resized
+            this.width = window.innerWidth;
+            this.height = window.innerHeight;
+            if (this._renderer && this._camera) {
+                this._renderer.setSize(this.width, this.height);
+                this._camera.aspect = this.width / this.height;
+                this._camera.updateProjectionMatrix();
+            }
+        },
+
+        initThree() {
+            // 1. Set up the scene, camera, and renderer
+            const scene = markRaw(new THREE.Scene());
+            const camera = markRaw(new THREE.PerspectiveCamera(75, this.width / this.height, 0.1, 1000));
+            const renderer = markRaw(new THREE.WebGLRenderer());
+            renderer.setSize(this.width, this.height);
+
+            // Attach the renderer to the DOM container (no reactivity)
+            const canvasContainer = this.$refs.canvasContainer;
+            if (canvasContainer) {
+                canvasContainer.appendChild(renderer.domElement);
+            }
+
+            // 2. Create points that cover the entire screen
+            const geometry = new THREE.BufferGeometry();
+            const numPoints = 2000; // Adjust number of points as needed
+            const positions = [];
+
+            // Generate random positions across the window area
+            for (let i = 0; i < numPoints; i++) {
+                const x = (Math.random() * 2 - 1) * this.width; // Random position in X direction (-width to width)
+                const y = (Math.random() * 2 - 1) * this.height; // Random position in Y direction (-height to height)
+                const z = Math.random() * 2 - 1; // Depth, can be kept minimal
+                positions.push(x, y, z);
+            }
+
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+
+            const material = new THREE.PointsMaterial({ color: 0xFFFFFF, size: 3 });
+            this.points = markRaw(new THREE.Points(geometry, material));
+            scene.add(this.points);
+
+            // 3. Set up camera position and ensure the whole screen is visible
+            camera.position.z = 800; // Adjust camera position to cover the full screen
+
+            // 4. Store non-reactive Three.js objects
+            this._scene = scene;
+            this._camera = camera;
+            this._renderer = renderer;
+        },
+
+        animate() {
+            const animateLoop = () => {
+                requestAnimationFrame(animateLoop);
+
+                // Remove the dot animation logic (no changes to positions)
+                // Render the scene and camera
+                if (this._renderer && this._scene && this._camera) {
+                    try {
+                        this._renderer.render(this._scene, this._camera);
+                    } catch (error) {
+                        console.error("Error in rendering:", error);
+                    }
+                }
+            };
+
+            // Start the animation loop
+            animateLoop();
+        },
+        flickerScreen() {
+            let flickerTL = new gsap.timeline();
+            flickerTL.to('html', {
+                background: '#fff',
+                duration: 0.04,
+                ease: 'none'
+            });
+            flickerTL.to('html', {
+                background: '#000',
+                duration: 0.04,
+                ease: 'none'
+            });
+            flickerTL.to('html', {
+                background: '#fff',
+                duration: 0.04,
+                ease: 'none'
+            });
+            flickerTL.to('html', {
+                background: '#000',
+                duration: 0.04,
+                ease: 'none'
+            });
+        },
+
+        playAudio() {
+            // Play the intro audio (ensure the file exists and paths are correct)
+            this.audio = new Audio(require("@/assets/audio/introType_1.mp3"));
+            this.audio.play();
+        }
+    },
+    watch: {
+        // Watch for window resize and update the camera and renderer
+        '$route'() {
+            if (this._renderer && this._camera) {
+                this._renderer.setSize(this.width, this.height);
+                this._camera.aspect = this.width / this.height;
+                this._camera.updateProjectionMatrix();
+            }
+        },
+    },
+    beforeUnmount() {
+        // Clean up the renderer and Three.js resources when the component is destroyed
+        if (this._renderer) {
+            this._renderer.dispose();
+        }
+        if (this.audio) {
+            this.audio.pause();
+            this.audio = null;
+        }
+    }
+};
+</script>
+
+<style scoped>
+.introSequence {
+    width: 100%;
+    height: 100%;
+    position: absolute;
+}
+
+.canvas-container {
+    width: 100%;
+    height: 100%;
+    position: absolute;
+    overflow: hidden;
+}
+</style>

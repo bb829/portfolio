@@ -1,0 +1,13 @@
+@font-face {
+    font-family: 'Readex';
+    src: url('@/assets/fonts/ReadexPro-Regular.ttf') format('TrueType');
+    font-weight: 400;
+    font-style: normal;
+  }
+  
+  @font-face {
+    font-family: 'Readex';
+    src: url('@/assets/fonts/ReadexPro-Bold.ttf') format('TrueType');
+    font-weight: 700;
+    font-style: normal;
+  }

@@ -41,7 +41,7 @@ export default {
   methods: {
     async loadFaceData() {
       try {
-        const res = await fetch('/json/face_point_cloud_real_9000.json');
+        const res = await fetch('/json/face_point_cloud_final_real3d.json');
         const data = await res.json();
         this.faceTargetPositions = data.map(p => ({ x: p.x, y: p.y, z: p.z }));
         this.faceTargetColors = data.map(p => ({ r: p.r, g: p.g, b: p.b }));

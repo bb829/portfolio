@@ -41,6 +41,7 @@ export default {
       if (password.value === 'bb') {
         playSound('passcode').catch(err => console.warn('Passcode sound could not play:', err));
         unlockSounds(['song', 'transition']);
+        if (input.value) input.value.blur();
         isLoggedIn.value = true;
         emit('login-status', isLoggedIn.value);
       } else {

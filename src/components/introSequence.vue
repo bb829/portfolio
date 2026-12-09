@@ -80,6 +80,7 @@ const RING_DOTS = 120;
 const RING_DOT_PX = 2;
 const RING_DIM = 0.15;
 const COUNTER_GAP_PX = 12;
+const VIEWPORT_GLIDE = 0.6;
 const ORBIT = {
   dots: 140,
   period: 1.44,
@@ -510,23 +511,47 @@ export default {
     animateThreeContainer() {
       gsap.to('.three-container', { opacity: 1, ease: 'power4.out', duration: 1 });
     },
-    measure() {
+    measure(glide = false) {
       const rect = this.$el.getBoundingClientRect();
       this.width = Math.round(rect.width) || window.innerWidth;
       this.height = Math.round(rect.height) || window.innerHeight;
       const visible = window.visualViewport ? window.visualViewport.height : window.innerHeight;
-      this.offsetY = Math.max(0, Math.round((this.height - visible) / 2));
+      const offsetY = Math.max(0, Math.round((this.height - visible) / 2));
+      if (!glide) {
+        gsap.killTweensOf(this, 'offsetY');
+        this.offsetY = offsetY;
+        this._offsetTarget = offsetY;
+        return;
+      }
+      // The visible viewport changes on mobile (keyboard closing after login, browser
+      // bars); glide to the new offset instead of jumping every dot at once.
+      if (offsetY === this._offsetTarget) return;
+      this._offsetTarget = offsetY;
+      gsap.to(this, {
+        offsetY,
+        duration: VIEWPORT_GLIDE,
+        ease: 'power2.inOut',
+        overwrite: 'auto',
+        onUpdate: () => {
+          this.applyViewport();
+          this.layoutFaceImage();
+        }
+      });
     },
     applyViewport() {
       if (!this._renderer || !this._camera) return;
-      this._renderer.setSize(this.width, this.height);
+      if (this._sizedW !== this.width || this._sizedH !== this.height) {
+        this._renderer.setSize(this.width, this.height);
+        this._sizedW = this.width;
+        this._sizedH = this.height;
+      }
       this._camera.aspect = this.width / this.height;
       if (this.offsetY) this._camera.setViewOffset(this.width, this.height, 0, this.offsetY, this.width, this.height);
       else this._camera.clearViewOffset();
       this._camera.updateProjectionMatrix();
     },
     handleResize() {
-      this.measure();
+      this.measure(true);
       this.applyViewport();
       this.layoutFaceImage();
     },
@@ -1000,6 +1025,7 @@ export default {
     }
     this.audio = null;
     this._unmounted = true;
+    gsap.killTweensOf(this);
     if (this._voices) Object.values(this._voices).forEach(voice => voice.pause());
   }
 };

@@ -35,10 +35,11 @@ import { sounds, playSound } from '@/audio';
 
 const FACE_SCALE = 1.05;
 const IS_MOBILE = window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 768;
-const POINT_COUNT = IS_MOBILE ? 14536 : 70000;
+const POINT_COUNT = IS_MOBILE ? 35000 : 70000;
 const MOBILE_FIT = { width: 0.85, height: 0.7 };
 const MOBILE_FACE_SCALE = 0.75;
 const DOT_SCALE = IS_MOBILE ? 1.5 : 1;
+const FACE_DOT_SIZE = IS_MOBILE ? 2.2 : 1;
 
 function createDotTexture() {
   const size = 64;
@@ -646,7 +647,7 @@ export default {
       geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
 
       const material = new THREE.PointsMaterial({
-        size: DOT_SCALE,
+        size: FACE_DOT_SIZE,
         vertexColors: true,
         ...(dotMap && { map: dotMap, transparent: true, depthWrite: false })
       });
@@ -883,7 +884,7 @@ export default {
         const line = face.map((p, i) => ({ x: lineX[i], y: top, z: 0 }));
         const white = new Float32Array(face.length).fill(1);
         this.morphPoints(line, white, LINE_FORM_DURATION, 'power3.inOut');
-        gsap.to(this.points.material, { size: DOT_SCALE, duration: LINE_FORM_DURATION, ease: 'power3.inOut' });
+        gsap.to(this.points.material, { size: FACE_DOT_SIZE, duration: LINE_FORM_DURATION, ease: 'power3.inOut' });
       }, LINE_FORM_START * 1000);
 
       this._scanTween = gsap.to(this._scan, {

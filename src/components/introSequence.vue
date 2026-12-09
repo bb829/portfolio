@@ -35,7 +35,7 @@ import { sounds, playSound } from '@/audio';
 
 const FACE_SCALE = 1.05;
 const IS_MOBILE = window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 768;
-const POINT_COUNT = IS_MOBILE ? 8306 : 70000;
+const POINT_COUNT = IS_MOBILE ? 14536 : 70000;
 const MOBILE_FIT = { width: 0.85, height: 0.7 };
 
 function subsample(arr, n) {
@@ -205,6 +205,7 @@ export default {
     this._stepWait = 0;
     this.initVoices();
     this._phaseElapsed = 0;
+    this.measure();
     this.initThree();
     this.animate();
     this.animateThreeContainer();
@@ -450,9 +451,13 @@ export default {
     animateThreeContainer() {
       gsap.to('.three-container', { opacity: 1, ease: 'power4.out', duration: 1 });
     },
+    measure() {
+      const rect = this.$el.getBoundingClientRect();
+      this.width = Math.round(rect.width) || window.innerWidth;
+      this.height = Math.round(rect.height) || window.innerHeight;
+    },
     handleResize() {
-      this.width = window.innerWidth;
-      this.height = window.innerHeight;
+      this.measure();
       if (this._renderer && this._camera) {
         this._renderer.setSize(this.width, this.height);
         this._camera.aspect = this.width / this.height;
@@ -608,7 +613,7 @@ export default {
       const flash = this.$refs.tvFlash;
       const line = this.$refs.crtLine;
       const lineHeight = 3;
-      gsap.set(line, { xPercent: -50, yPercent: -50, width: window.innerWidth * 1.06, height: lineHeight, opacity: 0, filter: 'blur(0.6px)' });
+      gsap.set(line, { xPercent: -50, yPercent: -50, width: this.width * 1.06, height: lineHeight, opacity: 0, filter: 'blur(0.6px)' });
       this._tvTL = gsap.timeline({ onComplete: () => this.$emit('intro-done', true) })
         .to(flash, { opacity: 0.95, duration: TV_OFF.collapse, ease: 'power2.in' }, 0)
         .to(screen, { scaleY: 0.006, scaleX: 1.06, duration: TV_OFF.collapse, ease: 'power3.in' }, 0)
@@ -707,7 +712,7 @@ export default {
       const count = POINT_COUNT;
       const ring = [];
       const ringFrac = new Float32Array(count);
-      const pxPerUnit = (window.innerHeight / 2) / (800 * Math.tan((75 / 2) * Math.PI / 180));
+      const pxPerUnit = (this.height / 2) / (800 * Math.tan((75 / 2) * Math.PI / 180));
       this._ringDotSize = RING_DOT_PX / pxPerUnit;
       for (let i = 0; i < count; i++) {
         const angle = Math.atan2(this._pointsBasePositions[i * 3 + 1], this._pointsBasePositions[i * 3]);
@@ -732,7 +737,7 @@ export default {
           this.morphPoints(ring, null, RING_FORM_DURATION, 'power3.inOut');
           gsap.to(this.points.material, { size: this._ringDotSize, duration: RING_FORM_DURATION, ease: 'power3.inOut' });
           gsap.to(this.$refs.counter, { opacity: 1, duration: 0.15, ease: 'power1.out' });
-          const pxPerUnit = (window.innerHeight / 2) / (800 * Math.tan((75 / 2) * Math.PI / 180));
+          const pxPerUnit = (this.height / 2) / (800 * Math.tan((75 / 2) * Math.PI / 180));
           this._orbit.material.size = ORBIT.dotPx / pxPerUnit;
           this._orbit.visible = true;
           gsap.to(this._orbit.material, { opacity: 1, duration: 0.6, ease: 'power1.out', delay: RING_FORM_DURATION * 0.6 });
@@ -904,6 +909,13 @@ export default {
 
 .introSequence {
   background: #000;
+  overflow: hidden;
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100lvh;
 }
 
 .tv-screen {
@@ -1079,7 +1091,6 @@ export default {
   }
 }
 
-.introSequence,
 .canvas-container,
 .overlay {
   width: 100%;

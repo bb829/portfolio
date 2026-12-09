@@ -5,7 +5,7 @@
       <div ref="threeContainer" class="three-container">
         <div ref="canvasContainer" class="canvas-container"></div>
       </div>
-      <div ref="counter" class="loading-counter glitch-target fringe">
+      <div ref="counter" class="loading-counter glitch-target fringe" :style="counterStyle">
         <transition name="phase" mode="out-in">
           <div :key="loadingPhase" class="phase-title">{{ loadingPhase }}</div>
         </transition>
@@ -31,11 +31,11 @@ import { markRaw } from 'vue';
 import * as THREE from 'three';
 import { gsap } from 'gsap';
 import '@fontsource/fira-sans/400.css';
-import { sounds } from '@/audio';
+import { sounds, playSound } from '@/audio';
 
 const FACE_SCALE = 1.05;
 const IS_MOBILE = window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 768;
-const POINT_COUNT = IS_MOBILE ? 35000 : 70000;
+const POINT_COUNT = IS_MOBILE ? 8306 : 70000;
 const MOBILE_FIT = { width: 0.85, height: 0.7 };
 
 function subsample(arr, n) {
@@ -57,10 +57,11 @@ const ASSETS = {
 };
 
 const RING_FORM_DURATION = 1.5;
-const RING_RADIUS = 130;
+const RING_RADIUS = IS_MOBILE ? 90 : 130;
 const RING_DOTS = 120;
 const RING_DOT_PX = 2;
 const RING_DIM = 0.15;
+const COUNTER_GAP_PX = 12;
 const ORBIT = {
   dots: 140,
   period: 1.8,
@@ -185,6 +186,17 @@ export default {
       glitchStyle: {},
       glitchBars: []
     };
+  },
+  computed: {
+    counterStyle() {
+      if (!IS_MOBILE) return null;
+      const pxPerUnit = (this.height / 2) / (800 * Math.tan((75 / 2) * Math.PI / 180));
+      const ringEdge = (RING_RADIUS + ORBIT.width / 2 + ORBIT.jitter) * pxPerUnit;
+      return {
+        justifyContent: 'flex-start',
+        paddingTop: `${this.height / 2 + ringEdge + COUNTER_GAP_PX}px`
+      };
+    }
   },
   mounted() {
     this._timers = [];
@@ -494,10 +506,13 @@ export default {
       this._pointsBasePositions = [];
       this._pointsMovementData = [];
 
+      const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      const aspect = this.width / this.height;
       for (let i = 0; i < numPoints; i++) {
-        const x = (Math.random() * 2 - 1) * this.width;
-        const y = (Math.random() * 2 - 1) * this.height;
         const z = (Math.random() * 2 - 1) * 500;
+        const halfH = (800 - z) * tanHalfFov * 1.05;
+        const x = (Math.random() * 2 - 1) * Math.max(this.width, halfH * aspect);
+        const y = (Math.random() * 2 - 1) * Math.max(this.height, halfH);
         positions.push(x, y, z);
         this._pointsBasePositions.push(x, y, z);
 
@@ -584,10 +599,7 @@ export default {
           gsap.killTweensOf(song);
           gsap.to(song, { volume: 0, duration: SONG_FADE_OUT, ease: 'power1.out', onComplete: () => song.pause() });
         }
-        if (this._transitionSound) {
-          const played = this._transitionSound.play();
-          if (played) played.catch(err => console.warn('Transition sound could not play:', err));
-        }
+        playSound('transition').catch(err => console.warn('Transition sound could not play:', err));
         this.tvTurnOff();
       }, delay * 1000));
     },
@@ -803,7 +815,6 @@ export default {
       if (started) started.catch(err => console.warn('Song could not play:', err));
     },
     initVoices() {
-      this._transitionSound = sounds.transition;
       this._song = sounds.song;
       this._voices = {};
       VOICES.forEach(key => { this._voices[key] = sounds[key]; });

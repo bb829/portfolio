@@ -5,7 +5,19 @@ const SOURCES = {
   transition: require('@/assets/audio/sound-2.mp3')
 };
 
+const DECODED = ['transition'];
+
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+const ctx = AudioCtx ? new AudioCtx() : null;
+const buffers = {};
+
+if (navigator.audioSession) navigator.audioSession.type = 'playback';
+
 export const sounds = {};
+
+function decode(data) {
+  return new Promise((resolve, reject) => ctx.decodeAudioData(data, resolve, reject));
+}
 
 Object.entries(SOURCES).forEach(([key, url]) => {
   const audio = new Audio();
@@ -14,10 +26,13 @@ Object.entries(SOURCES).forEach(([key, url]) => {
   sounds[key] = audio;
 
   fetch(url)
-    .then(res => (res.ok ? res.blob() : Promise.reject(new Error(`${res.status} ${url}`))))
-    .then(blob => {
+    .then(res => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(`${res.status} ${url}`))))
+    .then(data => {
+      if (ctx && DECODED.includes(key)) {
+        decode(data.slice(0)).then(buffer => { buffers[key] = buffer; }, err => console.warn('Audio decode failed:', err));
+      }
       if (audio.paused && audio.currentTime === 0) {
-        audio.src = URL.createObjectURL(blob);
+        audio.src = URL.createObjectURL(new Blob([data], { type: 'audio/mpeg' }));
         audio.load();
       }
     })
@@ -25,6 +40,13 @@ Object.entries(SOURCES).forEach(([key, url]) => {
 });
 
 export function unlockSounds(keys) {
+  if (ctx && ctx.state !== 'running') {
+    ctx.resume().catch(() => {});
+    const silent = ctx.createBufferSource();
+    silent.buffer = ctx.createBuffer(1, 1, 22050);
+    silent.connect(ctx.destination);
+    silent.start(0);
+  }
   keys.forEach(key => {
     const audio = sounds[key];
     if (!audio || !audio.paused) return;
@@ -38,4 +60,16 @@ export function unlockSounds(keys) {
     if (played) played.then(reset, () => { audio.muted = false; });
     else reset();
   });
+}
+
+export function playSound(key) {
+  if (ctx && ctx.state === 'running' && buffers[key]) {
+    const source = ctx.createBufferSource();
+    source.buffer = buffers[key];
+    source.connect(ctx.destination);
+    source.start(0);
+    return Promise.resolve();
+  }
+  const audio = sounds[key];
+  return (audio && audio.play()) || Promise.resolve();
 }

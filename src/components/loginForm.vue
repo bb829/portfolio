@@ -12,7 +12,7 @@
 <script>
 
 import { ref } from 'vue';
-import { sounds } from '@/audio'; // starts preloading all intro audio
+import { sounds } from '@/audio';
 
 export default {
   name: 'loginForm',
@@ -20,21 +20,20 @@ export default {
     msg: String
   },
   setup(props, { emit })  {
-    const isLoggedIn = ref(false); // Reactive variable to track login status
-    const password = ref(''); // To bind the input value
-    // preloaded at app start (src/audio.js), so it plays the instant the code is entered
+    const isLoggedIn = ref(false);
+    const password = ref('');
     const passcodeSound = sounds.passcode;
 
     const login = () => {
-      if (password.value === 'bb') { // You can add validation logic here
+      if (password.value === 'bb') {
         const played = passcodeSound.play();
         if (played) played.catch(err => console.warn('Passcode sound could not play:', err));
         isLoggedIn.value = true;
         console.log('Logged in successfully!');
-        emit('login-status', isLoggedIn.value); // Emit the status to the parent
+        emit('login-status', isLoggedIn.value);
       } else {
         console.log('Incorrect code');
-        emit('login-status', isLoggedIn.value); // Emit the status to the parent
+        emit('login-status', isLoggedIn.value);
       }
     };
 

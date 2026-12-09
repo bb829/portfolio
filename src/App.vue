@@ -6,7 +6,6 @@
 <template>
   <loginForm v-if="!isLoggedIn" @login-status="handleLoginStatus" msg="Bart Bos" />
   <introSequence v-if="isLoggedIn && !isIntroDone" @intro-done="onIntroDone"></introSequence>
-  <!-- after the intro: placeholder until the next part is ready -->
   <workInProgress v-if="isIntroDone" />
 </template>
 

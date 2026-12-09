@@ -8,7 +8,6 @@
 <script>
 import { ref, onMounted, onBeforeUnmount } from 'vue';
 import { gsap } from 'gsap';
-// Deep imports keep the bundle small (the root '@babylonjs/core' import pulls in the whole engine).
 import { Engine } from '@babylonjs/core/Engines/engine';
 import { Scene } from '@babylonjs/core/scene';
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
@@ -26,12 +25,10 @@ const ISLAND_RADIUS = 22;
 const ISLAND_SIZE = 70;
 const SEED = 1337;
 
-// Monochrome palette: swap BACKGROUND and INK for a white world with black lines.
 const BACKGROUND = new Color3(0, 0, 0);
 const INK = new Color3(1, 1, 1);
 const POINT_SIZE = 2.5;
 
-// ---------- small deterministic noise helpers ----------
 function mulberry32(seed) {
     let a = seed;
     return () => {
@@ -79,20 +76,16 @@ function smoothstep(e0, e1, x) {
     return t * t * (3 - 2 * t);
 }
 
-// Island height at world (x, z). Sea level is y = 0.
 function heightAt(x, z) {
     const n = fbm(x * 0.08 + 3, z * 0.08 + 7);
     const d = (Math.sqrt(x * x + z * z) / ISLAND_RADIUS) * (0.8 + 0.4 * n);
     const falloff = 1 - smoothstep(0, 1, d);
     let h = falloff * (2 + 7 * n * falloff) - 1.5;
-    // a hill slightly off-centre
     h += 6 * falloff * Math.exp(-((x - 4) ** 2 + (z + 3) ** 2) / 40);
     if (d > 1) h -= (d - 1) * 3;
     return Math.max(h, -5.5);
 }
 
-// ---------- monochrome materials ----------
-// Unlit, so only the colour we give it shows; fog then fades it into the background.
 function unlitMaterial(name, scene, color, { wireframe = false, points = false, alpha = 1 } = {}) {
     const mat = new StandardMaterial(name, scene);
     mat.disableLighting = true;
@@ -108,7 +101,7 @@ function unlitMaterial(name, scene, color, { wireframe = false, points = false, 
 
 function createMaterials(scene) {
     const fill = unlitMaterial('fillMat', scene, BACKGROUND);
-    fill.zOffset = 2; // push the occluding fill back so lines and points draw on top
+    fill.zOffset = 2;
     const ink = (name, shade, opts) => unlitMaterial(name, scene, Color3.Lerp(BACKGROUND, INK, shade), opts);
     return {
         fill,
@@ -121,7 +114,6 @@ function createMaterials(scene) {
     };
 }
 
-// The same geometry drawn as layers: an occluding black fill, plus wireframe and/or points.
 function layered(mesh, fillMat, layers) {
     const meshes = [mesh];
     mesh.material = fillMat;
@@ -133,7 +125,6 @@ function layered(mesh, fillMat, layers) {
     return meshes;
 }
 
-// ---------- scene pieces ----------
 function createIsland(scene, mats) {
     const island = CreateGround(
         'island',
@@ -149,7 +140,6 @@ function createIsland(scene, mats) {
     layered(island, mats.fill, [mats.islandWire, mats.islandPoints]);
 }
 
-// A field of points rolling in slow waves.
 function createSea(scene, mats) {
     const sea = CreateGround('sea', { width: 180, height: 180, subdivisions: 110, updatable: true }, scene);
     sea.material = mats.sea;
@@ -234,7 +224,6 @@ function createRocks(scene, mats, rand) {
     addThinInstances(layered(rock, mats.fill, [mats.rockWire]), matrices);
 }
 
-// Faint wireframe clouds (no fill, so they read as see-through).
 function createClouds(scene, mats, rand) {
     const ring = new TransformNode('clouds', scene);
 
@@ -257,7 +246,6 @@ function createClouds(scene, mats, rand) {
     return ring;
 }
 
-// Entrance: the canvas comes in from opacity 0 and blur(20px) to sharp in FADE_IN_DURATION.
 const FADE_IN_DURATION = 0.4;
 const FADE_IN_BLUR = 20;
 
@@ -273,7 +261,6 @@ function fadeIn(canvas) {
             canvas.style.filter = `blur(${state.blur}px)`;
         },
         onComplete: () => {
-            // explicit values, otherwise the stylesheet's starting state comes back
             canvas.style.opacity = '1';
             canvas.style.filter = 'none';
         }
@@ -290,7 +277,7 @@ function createScene(engine, canvas) {
     const camera = new ArcRotateCamera('camera', -Math.PI / 3, 1.05, 60, new Vector3(0, 2, 0), scene);
     camera.lowerRadiusLimit = 22;
     camera.upperRadiusLimit = 120;
-    camera.upperBetaLimit = Math.PI / 2.15; // keep the camera above the sea
+    camera.upperBetaLimit = Math.PI / 2.15;
     camera.lowerBetaLimit = 0.2;
     camera.wheelDeltaPercentage = 0.01;
     camera.panningSensibility = 0;
@@ -328,7 +315,6 @@ export default {
             const scene = createScene(engine, canvas.value);
             engine.runRenderLoop(() => scene.render());
             window.addEventListener('resize', onResize);
-            // Stay hidden until shaders are compiled so the island doesn't pop in.
             scene.executeWhenReady(() => {
                 if (engine) fadeTween = fadeIn(canvas.value);
             });
@@ -362,7 +348,6 @@ export default {
     display: block;
     outline: none;
     touch-action: none;
-    /* starting state of the entrance, animated by fadeIn() */
     opacity: 0;
     filter: blur(20px);
 }

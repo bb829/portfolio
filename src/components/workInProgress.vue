@@ -1,5 +1,4 @@
 <template>
-  <!-- shown after the intro until the next part is ready, with the same VHS static as the intro -->
   <div class="work-in-progress">
     <p class="wip-text">work in progress</p>
     <div ref="vhs" class="vhs" aria-hidden="true">
@@ -14,7 +13,6 @@
 export default {
   name: 'workInProgress',
   mounted() {
-    // grey noise tile for the static (same as the intro's)
     const size = 256;
     const canvas = document.createElement('canvas');
     canvas.width = size;
@@ -51,7 +49,6 @@ export default {
   font-size: 24px;
   font-weight: bold;
   text-transform: uppercase;
-  /* the same slight red/cyan fringe as the intro's text */
   filter: drop-shadow(1px 0 0 rgba(255, 0, 60, 0.45)) drop-shadow(-1px 0 0 rgba(0, 220, 255, 0.45));
 }
 .vhs {

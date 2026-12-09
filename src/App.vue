@@ -4,7 +4,7 @@
 </style>
 
 <template>
-  <loginForm v-if="!isLoggedIn" @login-status="handleLoginStatus" msg="Bart Bos" />
+  <loginForm v-if="!isLoggedIn" @login-status="handleLoginStatus" msg="Enter passcode" />
   <introSequence v-if="isLoggedIn && !isIntroDone" @intro-done="onIntroDone"></introSequence>
   <workInProgress v-if="isIntroDone" />
 </template>

@@ -80,7 +80,8 @@ const RING_DOTS = 120;
 const RING_DOT_PX = 2;
 const RING_DIM = 0.15;
 const COUNTER_GAP_PX = 12;
-const VIEWPORT_GLIDE = 0.6;
+const VIEWPORT_SETTLE_QUIET = 0.3;
+const VIEWPORT_SETTLE_MAX = 1;
 const ORBIT = {
   dots: 140,
   period: 1.44,
@@ -227,8 +228,11 @@ export default {
     this.measure();
     this.initThree();
     this.animate();
-    this.animateThreeContainer();
-    this.loadingRing();
+    this.whenViewportSettled(() => {
+      this.handleResize();
+      this.animateThreeContainer();
+      this.loadingRing();
+    });
     this.loadAssets();
     this.initVhs();
     window.addEventListener("resize", this.handleResize);
@@ -511,32 +515,37 @@ export default {
     animateThreeContainer() {
       gsap.to('.three-container', { opacity: 1, ease: 'power4.out', duration: 1 });
     },
-    measure(glide = false) {
+    measure() {
       const rect = this.$el.getBoundingClientRect();
       this.width = Math.round(rect.width) || window.innerWidth;
       this.height = Math.round(rect.height) || window.innerHeight;
       const visible = window.visualViewport ? window.visualViewport.height : window.innerHeight;
-      const offsetY = Math.max(0, Math.round((this.height - visible) / 2));
-      if (!glide) {
-        gsap.killTweensOf(this, 'offsetY');
-        this.offsetY = offsetY;
-        this._offsetTarget = offsetY;
-        return;
-      }
-      // The visible viewport changes on mobile (keyboard closing after login, browser
-      // bars); glide to the new offset instead of jumping every dot at once.
-      if (offsetY === this._offsetTarget) return;
-      this._offsetTarget = offsetY;
-      gsap.to(this, {
-        offsetY,
-        duration: VIEWPORT_GLIDE,
-        ease: 'power2.inOut',
-        overwrite: 'auto',
-        onUpdate: () => {
-          this.applyViewport();
-          this.layoutFaceImage();
-        }
-      });
+      this.offsetY = Math.max(0, Math.round((this.height - visible) / 2));
+    },
+    whenViewportSettled(callback) {
+      // On mobile the keyboard from the passcode form is still closing when the intro
+      // mounts, which changes the visible viewport and would shift the dots mid-fade.
+      // Wait until it stops resizing, then lay out once and fade in.
+      const vv = window.visualViewport;
+      if (!IS_MOBILE || !vv) { callback(); return; }
+      let quiet = null;
+      let cap = null;
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        vv.removeEventListener('resize', bump);
+        if (quiet) this.cancelTimer(quiet);
+        if (cap) this.cancelTimer(cap);
+        if (!this._unmounted) callback();
+      };
+      const bump = () => {
+        if (quiet) this.cancelTimer(quiet);
+        quiet = this.later(finish, VIEWPORT_SETTLE_QUIET * 1000);
+      };
+      vv.addEventListener('resize', bump);
+      bump();
+      cap = this.later(finish, VIEWPORT_SETTLE_MAX * 1000);
     },
     applyViewport() {
       if (!this._renderer || !this._camera) return;
@@ -551,7 +560,7 @@ export default {
       this._camera.updateProjectionMatrix();
     },
     handleResize() {
-      this.measure(true);
+      this.measure();
       this.applyViewport();
       this.layoutFaceImage();
     },

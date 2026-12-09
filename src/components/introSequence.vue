@@ -37,7 +37,7 @@ const FACE_SCALE = 1.05;
 const IS_MOBILE = window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 768;
 const POINT_COUNT = IS_MOBILE ? 14536 : 70000;
 const MOBILE_FIT = { width: 0.85, height: 0.7 };
-const MOBILE_FACE_SCALE = 0.5;
+const MOBILE_FACE_SCALE = 0.625;
 
 function subsample(arr, n) {
   if (!arr || arr.length <= n) return arr;
@@ -185,7 +185,8 @@ export default {
       loadingPhase: LOADING_PHASES[0].title,
       glitching: false,
       glitchStyle: {},
-      glitchBars: []
+      glitchBars: [],
+      offsetY: 0
     };
   },
   computed: {
@@ -195,7 +196,7 @@ export default {
       const ringEdge = (RING_RADIUS + ORBIT.width / 2 + ORBIT.jitter) * pxPerUnit;
       return {
         justifyContent: 'flex-start',
-        paddingTop: `${this.height / 2 + ringEdge + COUNTER_GAP_PX}px`
+        paddingTop: `${this.height / 2 - this.offsetY + ringEdge + COUNTER_GAP_PX}px`
       };
     }
   },
@@ -214,6 +215,7 @@ export default {
     this.loadAssets();
     this.initVhs();
     window.addEventListener("resize", this.handleResize);
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", this.handleResize);
   },
   methods: {
     async loadAssets() {
@@ -456,14 +458,20 @@ export default {
       const rect = this.$el.getBoundingClientRect();
       this.width = Math.round(rect.width) || window.innerWidth;
       this.height = Math.round(rect.height) || window.innerHeight;
+      const visible = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+      this.offsetY = Math.max(0, Math.round((this.height - visible) / 2));
+    },
+    applyViewport() {
+      if (!this._renderer || !this._camera) return;
+      this._renderer.setSize(this.width, this.height);
+      this._camera.aspect = this.width / this.height;
+      if (this.offsetY) this._camera.setViewOffset(this.width, this.height, 0, this.offsetY, this.width, this.height);
+      else this._camera.clearViewOffset();
+      this._camera.updateProjectionMatrix();
     },
     handleResize() {
       this.measure();
-      if (this._renderer && this._camera) {
-        this._renderer.setSize(this.width, this.height);
-        this._camera.aspect = this.width / this.height;
-        this._camera.updateProjectionMatrix();
-      }
+      this.applyViewport();
       this.layoutFaceImage();
     },
     layoutFaceImage() {
@@ -478,7 +486,7 @@ export default {
       img.style.width = `${frame.width * k}px`;
       img.style.height = `${frame.height * k}px`;
       img.style.left = `${this.width / 2 - (frame.cx + 0.5) * k - fit.cx * unit}px`;
-      img.style.top = `${this.height / 2 - (frame.cy + 0.5) * k + fit.cy * unit}px`;
+      img.style.top = `${this.height / 2 - this.offsetY - (frame.cy + 0.5) * k + fit.cy * unit}px`;
     },
     swapToFaceImage() {
       const img = this.$refs.faceImage;
@@ -498,6 +506,7 @@ export default {
       const scene = markRaw(new THREE.Scene());
       const camera = markRaw(new THREE.PerspectiveCamera(75, this.width / this.height, 0.1, 1000));
       const renderer = markRaw(new THREE.WebGLRenderer({ antialias: true, alpha: true }));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(this.width, this.height);
       renderer.setClearColor(0x000000, 0);
 
@@ -518,7 +527,7 @@ export default {
         const z = (Math.random() * 2 - 1) * 500;
         const halfH = (800 - z) * tanHalfFov * 1.05;
         const x = (Math.random() * 2 - 1) * Math.max(this.width, halfH * aspect);
-        const y = (Math.random() * 2 - 1) * Math.max(this.height, halfH);
+        const y = (Math.random() * 2 - 1) * Math.max(this.height, halfH * (1 + 2 * this.offsetY / this.height));
         positions.push(x, y, z);
         this._pointsBasePositions.push(x, y, z);
 
@@ -595,6 +604,7 @@ export default {
       this._scene = scene;
       this._camera = camera;
       this._renderer = renderer;
+      this.applyViewport();
     },
     transitionToWorld(delay) {
       this._timers.push(setTimeout(() => {
@@ -870,15 +880,12 @@ export default {
   },
   watch: {
     '$route'() {
-      if (this._renderer && this._camera) {
-        this._renderer.setSize(this.width, this.height);
-        this._camera.aspect = this.width / this.height;
-        this._camera.updateProjectionMatrix();
-      }
+      this.applyViewport();
     },
   },
   beforeUnmount() {
     window.removeEventListener("resize", this.handleResize);
+    if (window.visualViewport) window.visualViewport.removeEventListener("resize", this.handleResize);
     cancelAnimationFrame(this._rafId);
     this._timers.forEach(clearTimeout);
     if (this._morphTween) this._morphTween.kill();

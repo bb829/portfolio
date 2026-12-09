@@ -11,8 +11,6 @@ const AudioCtx = window.AudioContext || window.webkitAudioContext;
 const ctx = AudioCtx ? new AudioCtx() : null;
 const buffers = {};
 
-if (navigator.audioSession) navigator.audioSession.type = 'playback';
-
 export const sounds = {};
 
 function decode(data) {

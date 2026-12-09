@@ -37,6 +37,7 @@ const FACE_SCALE = 1.05;
 const IS_MOBILE = window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 768;
 const POINT_COUNT = IS_MOBILE ? 14536 : 70000;
 const MOBILE_FIT = { width: 0.85, height: 0.7 };
+const MOBILE_FACE_SCALE = 0.5;
 
 function subsample(arr, n) {
   if (!arr || arr.length <= n) return arr;
@@ -260,7 +261,7 @@ export default {
         }));
         const halfH = this._camera.position.z * Math.tan(THREE.MathUtils.degToRad(this._camera.fov) / 2);
         const halfW = halfH * (this.width / this.height);
-        scale = Math.min(1, (halfW * MOBILE_FIT.width) / extX, (halfH * MOBILE_FIT.height) / extY);
+        scale = Math.min(1, (halfW * MOBILE_FIT.width) / extX, (halfH * MOBILE_FIT.height) / extY) * MOBILE_FACE_SCALE;
       }
       shapes.forEach(s => s.forEach(p => {
         p.x = (p.x - cx) * scale;

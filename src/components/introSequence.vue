@@ -112,8 +112,6 @@ const FRINGE_OPACITY = 0.45;
 const GLITCH_TINTS = ['#ff003c', '#00dcff', '#ff00d4', '#7dff00', '#ffffff'];
 
 const VOICES = ['accessGranted'];
-const MUSIC_DUCK_VOLUME = 0.25;
-const MUSIC_DUCK_FADE = 0.3;
 const VOICE_TIMEOUT = 12;
 
 const LINE_FORM_START = 0.5;
@@ -956,26 +954,17 @@ export default {
           this.cancelTimer(timeout);
           voice.removeEventListener('ended', finish);
           voice.removeEventListener('error', finish);
-          this.duckMusic(false);
           resolve();
         };
         const timeout = this.later(finish, VOICE_TIMEOUT * 1000);
         voice.addEventListener('ended', finish);
         voice.addEventListener('error', finish);
         voice.addEventListener('playing', begin);
-        this.duckMusic(true);
         const started = playSound(key);
         if (started) started.catch(err => { console.warn('Voice-over could not play:', err); finish(); });
       });
       this._voiceQueue = this._voiceQueue.then(play);
       return this._voiceQueue;
-    },
-    duckMusic(down) {
-      this._activeVoices = Math.max(0, (this._activeVoices || 0) + (down ? 1 : -1));
-      if (!this.audio || this._glitchOut) return;
-      const volume = this._activeVoices > 0 ? MUSIC_DUCK_VOLUME : 1;
-      const delay = this._activeVoices > 0 ? 0 : 0.15;
-      gsap.to(this.audio, { volume, duration: MUSIC_DUCK_FADE, delay, ease: 'power1.inOut', overwrite: true });
     },
 
   },

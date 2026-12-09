@@ -255,6 +255,7 @@ export default {
         this._photoUrl = URL.createObjectURL(new Blob([photoBuf], { type: 'image/jpeg' }));
         this.$refs.faceImage.src = this._photoUrl;
         this.layoutFaceImage();
+        if (IS_MOBILE) await this.useResampledPhoto();
       } catch (err) {
         console.error("Failed to load intro assets:", err);
         this._loadFailed = true;
@@ -529,6 +530,43 @@ export default {
       this.measure();
       this.applyViewport();
       this.layoutFaceImage();
+    },
+    async useResampledPhoto() {
+      // Mobile browsers shrink large images cheaply on composited layers, which looks
+      // pixelated; pre-resample the photo to its on-screen device-pixel size instead.
+      try {
+        const img = this.$refs.faceImage;
+        const source = new Image();
+        source.src = this._photoUrl;
+        await source.decode();
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        const targetW = Math.round(parseFloat(img.style.width) * dpr);
+        if (!targetW || targetW >= source.naturalWidth) return;
+        const targetH = Math.round(targetW * source.naturalHeight / source.naturalWidth);
+        let current = source;
+        let w = source.naturalWidth;
+        let h = source.naturalHeight;
+        const step = (nw, nh) => {
+          const canvas = document.createElement('canvas');
+          canvas.width = nw;
+          canvas.height = nh;
+          const ctx = canvas.getContext('2d');
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(current, 0, 0, nw, nh);
+          current = canvas;
+          w = nw;
+          h = nh;
+        };
+        while (w / 2 >= targetW) step(Math.round(w / 2), Math.round(h / 2));
+        if (w !== targetW) step(targetW, targetH);
+        const blob = await new Promise(resolve => current.toBlob(resolve, 'image/jpeg', 0.92));
+        if (!blob) return;
+        this._resampledPhotoUrl = URL.createObjectURL(blob);
+        img.src = this._resampledPhotoUrl;
+      } catch (err) {
+        console.warn('Photo resample failed, using original:', err);
+      }
     },
     layoutFaceImage() {
       const frame = this._faceImageFrame;
@@ -961,6 +999,7 @@ export default {
     if (this._dimTween) this._dimTween.kill();
     if (this._orbit) gsap.killTweensOf(this._orbit.material);
     if (this._photoUrl) URL.revokeObjectURL(this._photoUrl);
+    if (this._resampledPhotoUrl) URL.revokeObjectURL(this._resampledPhotoUrl);
     if (this._dotMap) this._dotMap.dispose();
     if (this._renderer) {
       this._renderer.dispose();

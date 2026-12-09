@@ -37,7 +37,22 @@ const FACE_SCALE = 1.05;
 const IS_MOBILE = window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 768;
 const POINT_COUNT = IS_MOBILE ? 14536 : 70000;
 const MOBILE_FIT = { width: 0.85, height: 0.7 };
-const MOBILE_FACE_SCALE = 0.625;
+const MOBILE_FACE_SCALE = 0.75;
+
+function createDotTexture() {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const gradient = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  gradient.addColorStop(0.55, 'rgba(255, 255, 255, 1)');
+  gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+  return new THREE.CanvasTexture(canvas);
+}
 
 function subsample(arr, n) {
   if (!arr || arr.length <= n) return arr;
@@ -506,7 +521,9 @@ export default {
       const scene = markRaw(new THREE.Scene());
       const camera = markRaw(new THREE.PerspectiveCamera(75, this.width / this.height, 0.1, 1000));
       const renderer = markRaw(new THREE.WebGLRenderer({ antialias: true, alpha: true }));
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 3 : 2));
+      const dotMap = IS_MOBILE ? markRaw(createDotTexture()) : null;
+      this._dotMap = dotMap;
       renderer.setSize(this.width, this.height);
       renderer.setClearColor(0x000000, 0);
 
@@ -551,7 +568,8 @@ export default {
 
       const material = new THREE.PointsMaterial({
         size: 1,
-        vertexColors: true
+        vertexColors: true,
+        ...(dotMap && { map: dotMap, transparent: true, depthWrite: false })
       });
 
       this.points = markRaw(new THREE.Points(geometry, material));
@@ -561,6 +579,7 @@ export default {
         const fringe = new THREE.Points(geometry, new THREE.PointsMaterial({
           size: 1,
           vertexColors: true,
+          map: dotMap,
           color,
           transparent: true,
           opacity: FRINGE_OPACITY,
@@ -591,6 +610,7 @@ export default {
       this._orbit = markRaw(new THREE.Points(orbitGeometry, new THREE.PointsMaterial({
         size: 1,
         vertexColors: true,
+        map: dotMap,
         transparent: true,
         opacity: 0,
         depthWrite: false
@@ -896,6 +916,7 @@ export default {
     if (this._dimTween) this._dimTween.kill();
     if (this._orbit) gsap.killTweensOf(this._orbit.material);
     if (this._photoUrl) URL.revokeObjectURL(this._photoUrl);
+    if (this._dotMap) this._dotMap.dispose();
     if (this._renderer) {
       this._renderer.dispose();
     }

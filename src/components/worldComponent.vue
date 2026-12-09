@@ -2,7 +2,6 @@
     <div class="world">
         <canvas ref="canvas" class="world-canvas"></canvas>
         <p class="world-hint">Drag to orbit · Scroll to zoom</p>
-        <div ref="whiteout" class="world-whiteout"></div>
     </div>
 </template>
 
@@ -258,34 +257,27 @@ function createClouds(scene, mats, rand) {
     return ring;
 }
 
-// "Waking up": the page starts white with the canvas blurred and slightly zoomed in
-// (matching the end of the intro). The white fades away while the view focuses,
-// drifts briefly back out of focus, then sharpens fully.
-const WAKE_BLUR = 24;
-const WAKE_SCALE = 1.08;
+// Entrance: the canvas comes in from opacity 0 and blur(20px) to sharp in FADE_IN_DURATION.
+const FADE_IN_DURATION = 0.4;
+const FADE_IN_BLUR = 20;
 
-function wakeUp(canvas, whiteout) {
-    const state = { blur: WAKE_BLUR, scale: WAKE_SCALE };
-    const apply = () => {
-        canvas.style.filter = state.blur > 0.05 ? `blur(${state.blur}px)` : 'none';
-        canvas.style.transform = `scale(${state.scale})`;
-    };
-    apply();
-
-    const tl = gsap.timeline({
+function fadeIn(canvas) {
+    const state = { opacity: 0, blur: FADE_IN_BLUR };
+    return gsap.to(state, {
+        opacity: 1,
+        blur: 0,
+        duration: FADE_IN_DURATION,
+        ease: 'power2.out',
+        onUpdate: () => {
+            canvas.style.opacity = state.opacity;
+            canvas.style.filter = `blur(${state.blur}px)`;
+        },
         onComplete: () => {
-            // Explicit 'none' (not ''), otherwise the stylesheet's initial blur comes back.
+            // explicit values, otherwise the stylesheet's starting state comes back
+            canvas.style.opacity = '1';
             canvas.style.filter = 'none';
-            canvas.style.transform = 'none';
-            canvas.style.willChange = 'auto';
         }
     });
-    tl.to(whiteout, { opacity: 0, duration: 3, ease: 'power2.inOut' }, 0)
-        .to(state, { scale: 1, duration: 5.5, ease: 'power2.out', onUpdate: apply }, 0)
-        .to(state, { blur: 6, duration: 2.2, ease: 'power2.out', onUpdate: apply }, 0.3)
-        .to(state, { blur: 11, duration: 0.9, ease: 'sine.inOut', onUpdate: apply })
-        .to(state, { blur: 0, duration: 2, ease: 'power2.inOut', onUpdate: apply });
-    return tl;
 }
 
 function createScene(engine, canvas) {
@@ -327,9 +319,8 @@ export default {
     name: 'worldComponent',
     setup() {
         const canvas = ref(null);
-        const whiteout = ref(null);
         let engine = null;
-        let wakeTimeline = null;
+        let fadeTween = null;
         const onResize = () => engine && engine.resize();
 
         onMounted(() => {
@@ -337,22 +328,22 @@ export default {
             const scene = createScene(engine, canvas.value);
             engine.runRenderLoop(() => scene.render());
             window.addEventListener('resize', onResize);
-            // Stay white until shaders are compiled so the island doesn't pop in.
+            // Stay hidden until shaders are compiled so the island doesn't pop in.
             scene.executeWhenReady(() => {
-                if (engine) wakeTimeline = wakeUp(canvas.value, whiteout.value);
+                if (engine) fadeTween = fadeIn(canvas.value);
             });
         });
 
         onBeforeUnmount(() => {
             window.removeEventListener('resize', onResize);
-            if (wakeTimeline) wakeTimeline.kill();
+            if (fadeTween) fadeTween.kill();
             if (engine) {
                 engine.dispose();
                 engine = null;
             }
         });
 
-        return { canvas, whiteout };
+        return { canvas };
     }
 }
 </script>
@@ -371,17 +362,9 @@ export default {
     display: block;
     outline: none;
     touch-action: none;
-    /* initial wake-up state, animated away by wakeUp() */
-    filter: blur(24px);
-    transform: scale(1.08);
-    will-change: filter, transform;
-}
-
-.world-whiteout {
-    position: absolute;
-    inset: 0;
-    background: #fff;
-    pointer-events: none;
+    /* starting state of the entrance, animated by fadeIn() */
+    opacity: 0;
+    filter: blur(20px);
 }
 
 .world-hint {

@@ -1,31 +1,34 @@
 <template>
   <div class="introSequence" :class="{ glitching: glitching }" :style="glitchStyle">
-    <div class="overlay"></div>
-    <div ref="threeContainer" class="three-container glitch-target">
-      <div ref="canvasContainer" class="canvas-container"></div>
-    </div>
-    <div ref="counter" class="loading-counter glitch-target fringe">
-      <transition name="phase" mode="out-in">
-        <div :key="loadingPhase" class="phase-title">{{ loadingPhase }}</div>
-      </transition>
-      <div class="percent">{{ displayPercent }}%</div>
-    </div>
-    <!-- src is set once the photo has been downloaded (it counts towards the loading %) -->
-    <img ref="faceImage" class="face-image glitch-target fringe" alt="" />
-    <!-- VHS overlay over the whole intro: static, scanlines,
+    <!-- everything on the "TV screen"; it collapses like an old CRT turning off at the end -->
+    <div ref="screen" class="tv-screen">
+      <div class="overlay"></div>
+      <div ref="threeContainer" class="three-container">
+        <div ref="canvasContainer" class="canvas-container"></div>
+      </div>
+      <div ref="counter" class="loading-counter glitch-target fringe">
+        <transition name="phase" mode="out-in">
+          <div :key="loadingPhase" class="phase-title">{{ loadingPhase }}</div>
+        </transition>
+        <div class="percent">{{ displayPercent }}%</div>
+      </div>
+      <!-- src is set once the photo has been downloaded (it counts towards the loading %) -->
+      <img ref="faceImage" class="face-image glitch-target glitch-fringe" alt="" />
+      <!-- VHS overlay over the whole intro: static, scanlines,
          vignette, and now and then a glitch (torn bars + the picture jumping sideways) -->
-    <div ref="vhs" class="vhs" aria-hidden="true">
-      <div class="vhs-noise"></div>
-      <div class="vhs-scanlines"></div>
-      <div class="vhs-vignette"></div>
-      <div
-        v-for="bar in glitchBars"
-        :key="bar.id"
-        class="vhs-glitch-bar"
-        :style="{ top: bar.top + '%', height: bar.height + 'px', transform: `translateX(${bar.shift}px)`, opacity: bar.opacity, backgroundColor: bar.tint }"
-      ></div>
+      <div ref="vhs" class="vhs" aria-hidden="true">
+        <div class="vhs-noise"></div>
+        <div class="vhs-scanlines"></div>
+        <div class="vhs-vignette"></div>
+        <div v-for="bar in glitchBars" :key="bar.id" class="vhs-glitch-bar"
+          :style="{ top: bar.top + '%', height: bar.height + 'px', transform: `translateX(${bar.shift}px)`, opacity: bar.opacity, backgroundColor: bar.tint }">
+        </div>
+      </div>
+      <div ref="tvFlash" class="tv-flash"></div>
     </div>
-    <div ref="whiteout" class="whiteout"></div>
+    <!-- the glowing line / dot of the CRT switching off (outside the screen layer: it can
+         have a CSS blur, which would blank the WebGL canvas) -->
+    <div ref="crtLine" class="crt-line"></div>
   </div>
 </template>
 
@@ -34,6 +37,7 @@ import { markRaw } from 'vue';
 import * as THREE from 'three';
 import { gsap } from 'gsap';
 import '@fontsource/fira-sans/400.css';
+import { sounds } from '@/audio'; // preloaded from app start
 
 // Timeline. The intro starts with the loading ring, which shows the real download progress
 // of the face data and photo. Everything after it is timed from the moment it hits 100%.
@@ -41,13 +45,13 @@ import '@fontsource/fira-sans/400.css';
 //   +0.5 after   'Loading personality' starts: the dots pull in to form the loading ring
 //   it ends      while the count already runs
 //   ...          0% -> 100% as the files download, in random jumps; the ring fills
-//                clockwise with it. 'Loading personality' 0-60%, 'Loading geometrics' 60-100%
+//                clockwise with it. 'Loading personality' 0-60%, 'Loading geometry' 60-100%
 // then, from the moment loading shows 100%:
 //   +0.5         dots gather into a full-width horizontal line above the head
 //   +2           the line moves down; above it the mesh appears (scanner reveal)
 //   +3.8         the head "rotates": snaps to each view every 0.3s, then front again
-//   +6.5         face photo flickers in over the mesh
-//   +8  - 9.5    fade to white, then the world takes over
+//   +6           face photo flickers in over the mesh
+//   +9.8         sound-2, the song fades out; the screen turns off like an analog TV
 // Size of the face: 1 = about 78% of the screen height, 1.25 = nearly full height.
 const FACE_SCALE = 1.05;
 const POINT_COUNT = 70000; // must match the number of points in the point files
@@ -70,12 +74,24 @@ const RING_RADIUS = 130; // scene units (the face is about 500 tall); just aroun
 const RING_DOTS = 120; // the ring is drawn as this many separate dots (all points stack on them)
 const RING_DOT_PX = 2; // on-screen size of a ring dot
 const RING_DIM = 0.15; // grey level of the part of the ring not filled yet
+// a denser, swarming spot of extra dots that keeps circling the ring while it loads
+const ORBIT = {
+  dots: 140,
+  period: 1.8, // seconds per lap (clockwise)
+  spread: 0.32, // radians along the ring, either side of the spot's centre
+  width: 9, // scene units across the ring
+  dotPx: 1.6,
+  jitter: 1.5 // scene units of per-dot shimmer
+};
 // Two loading parts, each titled above the %: the first covers 0-60%, the second the rest.
 // Each part takes at least duration seconds (longer if the download is slower).
 const LOADING_PHASES = [
-  { title: 'Loading personality', end: 0.6, duration: 5.5 },
-  { title: 'Loading geometrics', end: 1, duration: 4.5 }
+  { title: 'INITIALIZING PERSONALITY', end: 0.6, duration: 6.3 },
+  { title: 'INITIALIZING GEOMETRY', end: 1, duration: 4.5 }
 ];
+// The final FINAL_TITLE_DURATION seconds of the last part are titled FINAL_TITLE instead.
+const FINAL_TITLE = 'PREPARING VERTEX';
+const FINAL_TITLE_DURATION = 0.28;
 const PHASE_SWITCH_PAUSE = 0.6; // pause in the count when the next part starts
 // The % never runs ahead of the real download or of the part's pace (above), and climbs in
 // random jumps with random pauses (now and then a longer stall) so it reads like a real loader.
@@ -101,9 +117,7 @@ const GLITCH_TINTS = ['#ff003c', '#00dcff', '#ff00d4', '#7dff00', '#ffffff']; //
 
 // Voice-overs (queued, never over each other):
 //   accessGranted       right after the correct passcode
-const VOICES = {
-  accessGranted: require('@/assets/audio/voice/Acces_granted_loading_Bart_Bos_Assistance_Eleven_v3_01a25a4a-4c62-76b4-b12a-991ac7b900f5.mp3')
-};
+const VOICES = ['accessGranted']; // keys in sounds (src/audio.js)
 // The music ducks down to this volume while a voice-over plays, and back up after.
 const MUSIC_DUCK_VOLUME = 0.25;
 const MUSIC_DUCK_FADE = 0.3; // seconds
@@ -122,9 +136,17 @@ const ROTATION_END = ROTATION_START + ASSETS.views.length * VIEW_INTERVAL; // ba
 // Then the face photo flickers in in place of the dots. The photo is the same size as
 // the front mesh drawing and lines up with it pixel for pixel, so it uses its framing.
 const IMAGE_SWAP_START = Math.max(SCAN_END, ROTATION_END) + 1;
-// Fade to white; the world component takes over from full white.
-const TRANSITION_START = IMAGE_SWAP_START + 1.5;
-const WHITE_FADE_DURATION = 1.5;
+// Transition: sound-2 plays, the song fades out and the screen switches off like an analog TV:
+// it brightens and collapses to a thin horizontal line, the line shrinks to a dot, the dot
+// fades. Then the intro ends.
+const TRANSITION_START = IMAGE_SWAP_START + 3.8;
+const SONG_FADE_OUT = 0.4; // the song fades out over this when the transition starts
+const TV_OFF = {
+  collapse: 0.16, // picture washes out and squashes to a horizontal line
+  hold: 0.07, // the glowing line hangs for a moment
+  shrink: 0.22, // line pulls in to a dot
+  afterglow: 0.6 // the dot glows on (phosphor) and fades, blurring out
+};
 // on/off flicker (seconds between toggles), like the old last photo; ends on the image
 const IMAGE_FLICKER = [0.1, 0.08, 0.06, 0.05];
 
@@ -209,7 +231,6 @@ export default {
     this._shownProgress = 0;
     this._stepWait = 0;
     this.initVoices();
-    this.playPasscodeSound();
     this._phaseElapsed = 0;
     this.initThree();
     this.animate();
@@ -249,14 +270,28 @@ export default {
     // Per frame while counting: every random interval jump the shown % up by a random amount
     // (never past the real progress or the end of the current part), then fill the ring to match.
     updateLoading(dt) {
+      if (this._finalRender) return; // last FINAL_TITLE_DURATION runs on its own (startFinalRender)
       this._phaseElapsed += dt;
       this._stepWait -= dt;
-      if (this._stepWait > 0) return;
 
       const shown = this._shownProgress;
       const phaseIndex = LOADING_PHASES.findIndex(p => shown < p.end);
       if (phaseIndex === -1) return;
       const phase = LOADING_PHASES[phaseIndex];
+      // last part, everything downloaded and within FINAL_TITLE_DURATION of its end:
+      // 'Rendering vertex' takes over for the final stretch (it doesn't add any time)
+      const isLast = phaseIndex === LOADING_PHASES.length - 1;
+      if (isLast && this._loaded && this._phaseElapsed >= phase.duration - FINAL_TITLE_DURATION) {
+        this.startFinalRender(phaseIndex);
+        return;
+      }
+      // fixed timing: a part ends exactly at its duration (once its files are downloaded),
+      // however the random jumps and stalls happened to fall
+      if (!isLast && this._phaseElapsed >= phase.duration && this._loadProgress >= phase.end) {
+        this.completePhase(phaseIndex);
+        return;
+      }
+      if (this._stepWait > 0) return;
       const size = Math.random() < BIG_STEP.chance ? randomIn(BIG_STEP.size) : randomIn(STEP_SIZE);
       // pace: the part may only be this far along after _phaseElapsed seconds
       const start = phaseIndex > 0 ? LOADING_PHASES[phaseIndex - 1].end : 0;
@@ -270,6 +305,22 @@ export default {
       }
       this.showProgress(next);
       this._stepWait = Math.random() < STALL.chance ? randomIn(STALL.wait) : randomIn(STEP_WAIT);
+    },
+    // The title switches to FINAL_TITLE and the % runs up to 100 in FINAL_TITLE_DURATION.
+    startFinalRender(phaseIndex) {
+      this._finalRender = true;
+      this.loadingPhase = FINAL_TITLE;
+      const from = this._shownProgress;
+      const state = { p: from };
+      this._finalTween = gsap.to(state, {
+        p: 1,
+        duration: FINAL_TITLE_DURATION,
+        ease: 'none',
+        onUpdate: () => {
+          if (state.p < 1) this.showProgress(state.p);
+        },
+        onComplete: () => this.completePhase(phaseIndex)
+      });
     },
     showProgress(progress) {
       this._shownProgress = progress;
@@ -306,6 +357,10 @@ export default {
     // Loading shows 100%: run the rest of the intro (all delays count from now).
     startSequence() {
       gsap.to(this.$refs.counter, { opacity: 0, duration: 0.3, ease: 'power1.in', delay: LINE_FORM_START });
+      gsap.to(this._orbit.material, {
+        opacity: 0, duration: 0.3, ease: 'power1.in', delay: LINE_FORM_START,
+        onComplete: () => { this._orbit.visible = false; }
+      });
       if (this._loadFailed) {
         // without the face data, skip straight to the world
         this.transitionToWorld(LINE_FORM_START);
@@ -316,14 +371,32 @@ export default {
       this.swapToFaceImage();
       this.transitionToWorld(TRANSITION_START);
     },
+    // Move the orbiting spot around the ring (clockwise from the top), each dot shimmering.
+    updateOrbit(time) {
+      const posAttr = this._orbit.geometry.attributes.position;
+      const pos = posAttr.array;
+      const head = Math.PI / 2 - (time / ORBIT.period) * 2 * Math.PI;
+      this._orbitDots.forEach((d, i) => {
+        const angle = head + d.along;
+        const r = RING_RADIUS + d.across + Math.sin(time * d.speed + d.phase) * ORBIT.jitter;
+        pos[i * 3] = Math.cos(angle) * r;
+        pos[i * 3 + 1] = Math.sin(angle) * r;
+        pos[i * 3 + 2] = 0;
+      });
+      posAttr.needsUpdate = true;
+      this._orbit.position.x = this.points.position.x; // follow the glitch jump
+    },
     // Keep the red/cyan copies in step with the dots: same size, shifted by the current split.
     updateFringes() {
       const pxPerUnit = (this.height / 2) / (800 * Math.tan((75 / 2) * Math.PI / 180));
       const splitPx = this._fringeSplitPx || FRINGE_PX;
+      // glitch jump of the dots, done here: a CSS translate on the WebGL canvas blanks it
+      const jump = (this._glitchShiftPx || 0) / pxPerUnit;
+      this.points.position.x = jump;
       this._fringes.forEach(fringe => {
         fringe.material.size = this.points.material.size;
         fringe.material.opacity = this._fringeSplitPx ? 0.85 : FRINGE_OPACITY;
-        fringe.position.x = fringe.userData.side * splitPx / pxPerUnit;
+        fringe.position.x = jump + fringe.userData.side * splitPx / pxPerUnit;
       });
     },
     // VHS overlay: draw a grey noise tile for the static, then schedule random glitches.
@@ -352,36 +425,44 @@ export default {
       }, randomIn(GLITCH_INTERVAL) * 1000));
     },
     glitch() {
+      if (this._glitchOut) return;
       const length = randomIn(GLITCH_LENGTH);
       const frames = Math.max(2, Math.round(length / 0.04));
       // a few quick frames, each with a new sideways jump and new torn bars
       for (let f = 0; f < frames; f++) {
         this._timers.push(setTimeout(() => {
-          const shift = (Math.random() - 0.5) * 2 * GLITCH_SHIFT;
-          this.glitching = true;
-          const split = 2 + Math.random() * 5;
-          this._fringeSplitPx = split;
-          this.glitchStyle = {
-            '--glitch-x': `${shift.toFixed(1)}px`,
-            '--glitch-split': `${split.toFixed(1)}px`
-          };
-          const bars = 1 + Math.floor(Math.random() * 3);
-          this.glitchBars = Array.from({ length: bars }, (_, i) => ({
-            id: `${f}-${i}`,
-            top: Math.random() * 100,
-            height: 2 + Math.random() * 18,
-            shift: (Math.random() - 0.5) * 80,
-            opacity: 0.15 + Math.random() * 0.35,
-            tint: GLITCH_TINTS[Math.floor(Math.random() * GLITCH_TINTS.length)]
-          }));
+          if (!this._glitchOut) this.glitchFrame(f, 1);
         }, (f * length / frames) * 1000));
       }
       this._timers.push(setTimeout(() => {
+        if (this._glitchOut) return;
         this.glitching = false;
         this._fringeSplitPx = 0;
+        this._glitchShiftPx = 0;
         this.glitchStyle = {};
         this.glitchBars = [];
       }, length * 1000));
+    },
+    // One glitch frame: a sideways jump, a colour split and torn bars; k scales all of it.
+    glitchFrame(id, k) {
+      const shift = (Math.random() - 0.5) * 2 * GLITCH_SHIFT * k;
+      const split = Math.min(40, (2 + Math.random() * 5) * k);
+      this.glitching = true;
+      this._fringeSplitPx = split;
+      this._glitchShiftPx = shift;
+      this.glitchStyle = {
+        '--glitch-x': `${shift.toFixed(1)}px`,
+        '--glitch-split': `${split.toFixed(1)}px`
+      };
+      const bars = 1 + Math.floor(Math.random() * 3 * k);
+      this.glitchBars = Array.from({ length: bars }, (_, i) => ({
+        id: `${id}-${i}`,
+        top: Math.random() * 100,
+        height: 2 + Math.random() * 18 * k,
+        shift: (Math.random() - 0.5) * 80 * k,
+        opacity: Math.min(0.9, (0.15 + Math.random() * 0.35) * Math.sqrt(k)),
+        tint: GLITCH_TINTS[Math.floor(Math.random() * GLITCH_TINTS.length)]
+      }));
     },
     animateThreeContainer() {
       gsap.to('.three-container', { opacity: 1, ease: 'power4.out', duration: 1 });
@@ -496,24 +577,95 @@ export default {
       }));
       scene.add(this.points);
 
+      // orbiting spot: dots bunched around one point of the ring, densest in the middle
+      // (offsets are a product of two randoms, so most fall near the centre)
+      this._orbitDots = Array.from({ length: ORBIT.dots }, () => ({
+        along: (Math.random() - 0.5) * (Math.random() + 0.15) * 2 * ORBIT.spread,
+        across: (Math.random() - 0.5) * Math.random() * 2 * ORBIT.width,
+        phase: Math.random() * Math.PI * 2,
+        speed: 3 + Math.random() * 5
+      }));
+      const orbitGeometry = new THREE.BufferGeometry();
+      orbitGeometry.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(ORBIT.dots * 3), 3));
+      const orbitColors = new Float32Array(ORBIT.dots * 3);
+      this._orbitDots.forEach((d, i) => {
+        // fade towards the ends of the spot
+        const v = 1 - Math.min(1, Math.abs(d.along) / ORBIT.spread) * 0.8;
+        orbitColors[i * 3] = orbitColors[i * 3 + 1] = orbitColors[i * 3 + 2] = v;
+      });
+      orbitGeometry.setAttribute('color', new THREE.Float32BufferAttribute(orbitColors, 3));
+      this._orbit = markRaw(new THREE.Points(orbitGeometry, new THREE.PointsMaterial({
+        size: 1,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false
+      })));
+      this._orbit.renderOrder = 2;
+      this._orbit.visible = false;
+      scene.add(this._orbit);
+
       camera.position.z = 800;
 
       this._scene = scene;
       this._camera = camera;
       this._renderer = renderer;
     },
+    // Transition: sound-2 plays, the song fades out (it keeps fading after the intro is gone)
+    // and the screen turns off like an analog TV, then the intro ends.
     transitionToWorld(delay) {
-      this._transitionTL = gsap.timeline({ delay });
-      this._transitionTL.to(this.$refs.whiteout, {
-        opacity: 1,
-        duration: WHITE_FADE_DURATION,
-        ease: 'power2.inOut',
-        onComplete: () => {
-          // the song keeps playing through the transition into the world
-          this._keepMusic = true;
-          this.$emit('intro-done', true);
+      this._timers.push(setTimeout(() => {
+        this._glitchOut = true; // no more random glitches
+        if (this.audio) {
+          const song = this.audio;
+          this._songFading = true;
+          gsap.killTweensOf(song);
+          gsap.to(song, { volume: 0, duration: SONG_FADE_OUT, ease: 'power1.out', onComplete: () => song.pause() });
         }
-      }, 0);
+        if (this._transitionSound) {
+          const played = this._transitionSound.play();
+          if (played) played.catch(err => console.warn('Transition sound could not play:', err));
+        }
+        this.tvTurnOff();
+      }, delay * 1000));
+    },
+    // Analog TV switching off: the picture washes out to a bluish white while it squashes
+    // (and stretches a little wider, like the beam overshooting). It becomes a glowing,
+    // colour-fringed line, which pulls in to a dot; the dot's phosphor afterglow lingers,
+    // blurs and fades. Then the intro ends.
+    tvTurnOff() {
+      const screen = this.$refs.screen;
+      const flash = this.$refs.tvFlash;
+      const line = this.$refs.crtLine;
+      const lineHeight = 3;
+      // centred with xPercent/yPercent so it stays centred while its size changes
+      gsap.set(line, { xPercent: -50, yPercent: -50, width: window.innerWidth * 1.06, height: lineHeight, opacity: 0, filter: 'blur(0.6px)' });
+      this._tvTL = gsap.timeline({ onComplete: () => this.$emit('intro-done', true) })
+        // picture washes out (white with a blue tint) while it squashes and widens
+        .to(flash, { opacity: 0.95, duration: TV_OFF.collapse, ease: 'power2.in' }, 0)
+        .to(screen, { scaleY: 0.006, scaleX: 1.06, duration: TV_OFF.collapse, ease: 'power3.in' }, 0)
+        // the glowing line takes over from the squashed picture
+        .set(line, { opacity: 1 })
+        .set(screen, { opacity: 0 })
+        // a slight flicker of the line while it hangs
+        .to(line, { opacity: 0.75, duration: TV_OFF.hold / 2, ease: 'none', yoyo: true, repeat: 1 })
+        // the line pulls in from the sides to a dot (getting a bit taller and rounder)
+        .to(line, {
+          width: 6,
+          height: 6,
+          borderRadius: '50%',
+          duration: TV_OFF.shrink,
+          ease: 'power3.in'
+        })
+        // phosphor afterglow: the dot swells slightly, cools to blue, blurs and fades
+        .to(line, {
+          scale: 1.6,
+          opacity: 0,
+          filter: 'blur(4px)',
+          backgroundColor: '#9fc4ff',
+          duration: TV_OFF.afterglow,
+          ease: 'power2.out'
+        });
     },
     animate() {
       const animateLoop = () => {
@@ -545,6 +697,7 @@ export default {
 
         if (this._counting) this.updateLoading(dt);
         if (this._scanActive) this.applyScan(positions);
+        if (this._orbit.visible) this.updateOrbit(time);
         this.points.geometry.attributes.position.needsUpdate = true;
         this.updateFringes();
         this._renderer.render(this._scene, this._camera);
@@ -628,6 +781,11 @@ export default {
           // bigger dots for the ring (back to 1 when they form the line)
           gsap.to(this.points.material, { size: this._ringDotSize, duration: RING_FORM_DURATION, ease: 'power3.inOut' });
           gsap.to(this.$refs.counter, { opacity: 1, duration: 0.15, ease: 'power1.out' });
+          // the orbiting spot fades in as the ring settles
+          const pxPerUnit = (window.innerHeight / 2) / (800 * Math.tan((75 / 2) * Math.PI / 180));
+          this._orbit.material.size = ORBIT.dotPx / pxPerUnit;
+          this._orbit.visible = true;
+          gsap.to(this._orbit.material, { opacity: 1, duration: 0.6, ease: 'power1.out', delay: RING_FORM_DURATION * 0.6 });
           this._counting = true;
         }, PERSONALITY_DELAY * 1000)));
       }, FIRST_VOICE_DELAY * 1000));
@@ -708,12 +866,6 @@ export default {
         }, (ROTATION_START + i * VIEW_INTERVAL) * 1000));
       });
     },
-    // sound effect right after the correct passcode (the intro mounts on it)
-    playPasscodeSound() {
-      this._passcodeSound = new Audio(require('@/assets/audio/sound.mp3'));
-      const started = this._passcodeSound.play();
-      if (started) started.catch(err => console.warn('Passcode sound could not play:', err));
-    },
     playSong() {
       if (!this._song) return;
       this.audio = this._song;
@@ -721,15 +873,11 @@ export default {
       if (started) started.catch(err => console.warn('Song could not play:', err));
     },
     initVoices() {
-      // preload the song so it can start on time
-      this._song = new Audio(require('@/assets/audio/song.mp3'));
-      this._song.preload = 'auto';
+      // all preloaded since the app started (src/audio.js)
+      this._transitionSound = sounds.transition;
+      this._song = sounds.song;
       this._voices = {};
-      Object.entries(VOICES).forEach(([key, src]) => {
-        const voice = new Audio(src);
-        voice.preload = 'auto';
-        this._voices[key] = voice;
-      });
+      VOICES.forEach(key => { this._voices[key] = sounds[key]; });
       this._voiceQueue = Promise.resolve();
     },
     // Queue a voice-over after any that are still playing. onStart runs when it starts;
@@ -772,7 +920,7 @@ export default {
     // Lower the music while voice-overs play; raise it again once the last queued one ends.
     duckMusic(down) {
       this._activeVoices = Math.max(0, (this._activeVoices || 0) + (down ? 1 : -1));
-      if (!this.audio || this._musicFadingOut) return;
+      if (!this.audio || this._glitchOut) return;
       const volume = this._activeVoices > 0 ? MUSIC_DUCK_VOLUME : 1;
       // when the next voice is queued right behind this one, stay ducked in between
       const delay = this._activeVoices > 0 ? 0 : 0.15;
@@ -794,23 +942,23 @@ export default {
     cancelAnimationFrame(this._rafId);
     this._timers.forEach(clearTimeout);
     if (this._morphTween) this._morphTween.kill();
-    if (this._transitionTL) this._transitionTL.kill();
     if (this._imageTL) this._imageTL.kill();
     if (this._scanTween) this._scanTween.kill();
+    if (this._finalTween) this._finalTween.kill();
+    if (this._tvTL) this._tvTL.kill();
     if (this._dimTween) this._dimTween.kill();
+    if (this._orbit) gsap.killTweensOf(this._orbit.material);
     if (this._photoUrl) URL.revokeObjectURL(this._photoUrl);
     if (this._renderer) {
       this._renderer.dispose();
     }
-    if (this.audio) {
+    // a fading song is left to finish its fade (it pauses itself at the end)
+    if (this.audio && !this._songFading) {
       gsap.killTweensOf(this.audio);
-      // after a normal finish the song carries on into the world; otherwise stop it
-      if (!this._keepMusic) this.audio.pause();
-      this.audio.volume = 1;
-      this.audio = null;
+      this.audio.pause();
     }
+    this.audio = null;
     this._unmounted = true;
-    if (this._passcodeSound) this._passcodeSound.pause();
     if (this._voices) Object.values(this._voices).forEach(voice => voice.pause());
   }
 };
@@ -823,6 +971,40 @@ export default {
 
 .introSequence {
   background: #000;
+}
+
+.tv-screen {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+}
+
+/* bluish white flare while the screen switches off (above everything on the screen) */
+.tv-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 102;
+  background: radial-gradient(ellipse at center, #ffffff 0%, #e8f1ff 55%, #b9d2ff 100%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* the glowing CRT line / dot: white core, blue glow, red and cyan fringes above and below */
+.crt-line {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 103;
+  background: #fff;
+  border-radius: 2px;
+  opacity: 0;
+  pointer-events: none;
+  box-shadow:
+    0 -1px 1px rgba(255, 40, 80, 0.8),
+    0 1px 1px rgba(0, 220, 255, 0.8),
+    0 0 6px 1px rgba(255, 255, 255, 0.9),
+    0 0 18px 4px rgba(140, 180, 255, 0.75),
+    0 0 50px 14px rgba(80, 120, 255, 0.35);
 }
 
 .loading-counter {
@@ -867,20 +1049,13 @@ export default {
   opacity: 0;
   pointer-events: none;
   max-width: none;
+  /* the photo's edges are black anyway; fading them out keeps the glitch colour split
+     from drawing the photo's rectangle as red/cyan lines */
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
 }
 
-.whiteout {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  background: #fff;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.introSequence,
-.canvas-container,
-/* VHS overlay (above everything except the whiteout) */
+/* VHS overlay (above everything) */
 .vhs {
   position: fixed;
   inset: 0;
@@ -888,9 +1063,11 @@ export default {
   pointer-events: none;
   overflow: hidden;
 }
-.vhs > div {
+
+.vhs>div {
   position: absolute;
 }
+
 .vhs-noise {
   inset: -50%;
   background-image: var(--vhs-noise);
@@ -899,46 +1076,88 @@ export default {
   mix-blend-mode: screen;
   animation: vhs-static 0.4s steps(1) infinite;
 }
+
 .vhs-scanlines {
   inset: 0;
   background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.35) 0, rgba(0, 0, 0, 0.35) 1px, transparent 1px, transparent 3px);
 }
+
 .vhs-vignette {
   inset: 0;
   background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.65) 100%);
 }
+
 .vhs-glitch-bar {
   left: -5%;
   right: -5%;
   background-image: var(--vhs-noise);
   background-size: 256px 256px;
-  background-blend-mode: multiply; /* noise tinted by the bar's colour */
+  background-blend-mode: multiply;
+  /* noise tinted by the bar's colour */
   mix-blend-mode: screen;
 }
+
 /* a constant slight red/cyan colour fringe, like a worn tape (DOM only: on the WebGL
-   canvas a CSS filter blanks it, so the dots get theirs in three.js, see updateFringes) */
+   canvas a CSS filter blanks it, so the dots get theirs in three.js, see updateFringes).
+   The photo only gets it during glitches: constantly, its rectangle edges show as lines. */
 .fringe {
   filter: drop-shadow(1px 0 0 rgba(255, 0, 60, 0.45)) drop-shadow(-1px 0 0 rgba(0, 220, 255, 0.45));
 }
+
 /* during a glitch the picture jumps sideways and the colour split gets much wider */
 .introSequence.glitching .glitch-target {
   translate: var(--glitch-x, 0) 0;
 }
-.introSequence.glitching .fringe {
+
+.introSequence.glitching .fringe,
+.introSequence.glitching .glitch-fringe {
   filter: drop-shadow(var(--glitch-split, 4px) 0 0 rgba(255, 0, 60, 0.85)) drop-shadow(calc(var(--glitch-split, 4px) * -1) 0 0 rgba(0, 220, 255, 0.85));
 }
+
 @keyframes vhs-static {
-  0% { transform: translate(0, 0); }
-  10% { transform: translate(-5%, -10%); }
-  20% { transform: translate(-15%, 5%); }
-  30% { transform: translate(7%, -25%); }
-  40% { transform: translate(-5%, 25%); }
-  50% { transform: translate(-15%, 10%); }
-  60% { transform: translate(15%, 0); }
-  70% { transform: translate(0, 15%); }
-  80% { transform: translate(3%, 35%); }
-  90% { transform: translate(-10%, 10%); }
+  0% {
+    transform: translate(0, 0);
+  }
+
+  10% {
+    transform: translate(-5%, -10%);
+  }
+
+  20% {
+    transform: translate(-15%, 5%);
+  }
+
+  30% {
+    transform: translate(7%, -25%);
+  }
+
+  40% {
+    transform: translate(-5%, 25%);
+  }
+
+  50% {
+    transform: translate(-15%, 10%);
+  }
+
+  60% {
+    transform: translate(15%, 0);
+  }
+
+  70% {
+    transform: translate(0, 15%);
+  }
+
+  80% {
+    transform: translate(3%, 35%);
+  }
+
+  90% {
+    transform: translate(-10%, 10%);
+  }
 }
+
+.introSequence,
+.canvas-container,
 .overlay {
   width: 100%;
   height: 100%;

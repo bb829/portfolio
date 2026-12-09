@@ -6,21 +6,22 @@
 <template>
   <loginForm v-if="!isLoggedIn" @login-status="handleLoginStatus" msg="Bart Bos" />
   <introSequence v-if="isLoggedIn && !isIntroDone" @intro-done="onIntroDone"></introSequence>
-  <worldComponent v-if="isIntroDone"></worldComponent>
+  <!-- after the intro: placeholder until the next part is ready -->
+  <workInProgress v-if="isIntroDone" />
 </template>
 
 <script>
 import { ref } from 'vue';
 import loginForm from './components/loginForm.vue'
 import introSequence from './components/introSequence.vue'
-import worldComponent from './components/worldComponent.vue';
+import workInProgress from './components/workInProgress.vue'
 
 export default {
   name: 'App',
   components: {
     loginForm,
     introSequence,
-    worldComponent
+    workInProgress
   },
   setup() {
     const isLoggedIn = ref(false);

@@ -37,7 +37,8 @@ const FACE_SCALE = 1.05;
 const IS_MOBILE = window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 768;
 const POINT_COUNT = IS_MOBILE ? 14536 : 70000;
 const MOBILE_FIT = { width: 0.85, height: 0.7 };
-const MOBILE_FACE_SCALE = 0.95;
+const MOBILE_FACE_SCALE = 0.75;
+const DOT_SCALE = IS_MOBILE ? 1.5 : 1;
 
 function createDotTexture() {
   const size = 64;
@@ -216,7 +217,8 @@ export default {
     }
   },
   mounted() {
-    this._timers = [];
+    this._timers = new Set();
+    this._paused = false;
     this._loadProgress = 0;
     this._shownProgress = 0;
     this._stepWait = 0;
@@ -230,6 +232,7 @@ export default {
     this.loadAssets();
     this.initVhs();
     window.addEventListener("resize", this.handleResize);
+    document.addEventListener("visibilitychange", this.handleVisibility);
     if (window.visualViewport) window.visualViewport.addEventListener("resize", this.handleResize);
   },
   methods: {
@@ -404,6 +407,44 @@ export default {
         fringe.position.x = jump + fringe.userData.side * splitPx / pxPerUnit;
       });
     },
+    later(fn, ms) {
+      const timer = { fn, remaining: ms, id: null, start: 0 };
+      this._timers.add(timer);
+      if (!this._paused) this.startTimer(timer);
+      return timer;
+    },
+    startTimer(timer) {
+      timer.start = performance.now();
+      timer.id = setTimeout(() => {
+        this._timers.delete(timer);
+        timer.fn();
+      }, timer.remaining);
+    },
+    cancelTimer(timer) {
+      clearTimeout(timer.id);
+      this._timers.delete(timer);
+    },
+    handleVisibility() {
+      if (document.hidden) this.pauseIntro();
+      else this.resumeIntro();
+    },
+    pauseIntro() {
+      if (this._paused) return;
+      this._paused = true;
+      const now = performance.now();
+      this._timers.forEach(timer => {
+        clearTimeout(timer.id);
+        timer.remaining = Math.max(0, timer.remaining - (now - timer.start));
+      });
+      gsap.globalTimeline.pause();
+    },
+    resumeIntro() {
+      if (!this._paused) return;
+      this._paused = false;
+      this._lastFrame = null;
+      gsap.globalTimeline.resume();
+      this._timers.forEach(timer => this.startTimer(timer));
+    },
     initVhs() {
       const size = 256;
       const canvas = document.createElement('canvas');
@@ -423,28 +464,28 @@ export default {
       this.scheduleGlitch();
     },
     scheduleGlitch() {
-      this._timers.push(setTimeout(() => {
+      this.later(() => {
         this.glitch();
         this.scheduleGlitch();
-      }, randomIn(GLITCH_INTERVAL) * 1000));
+      }, randomIn(GLITCH_INTERVAL) * 1000);
     },
     glitch() {
       if (this._glitchOut) return;
       const length = randomIn(GLITCH_LENGTH);
       const frames = Math.max(2, Math.round(length / 0.04));
       for (let f = 0; f < frames; f++) {
-        this._timers.push(setTimeout(() => {
+        this.later(() => {
           if (!this._glitchOut) this.glitchFrame(f, 1);
-        }, (f * length / frames) * 1000));
+        }, (f * length / frames) * 1000);
       }
-      this._timers.push(setTimeout(() => {
+      this.later(() => {
         if (this._glitchOut) return;
         this.glitching = false;
         this._fringeSplitPx = 0;
         this._glitchShiftPx = 0;
         this.glitchStyle = {};
         this.glitchBars = [];
-      }, length * 1000));
+      }, length * 1000);
     },
     glitchFrame(id, k) {
       const shift = (Math.random() - 0.5) * 2 * GLITCH_SHIFT * k;
@@ -567,7 +608,7 @@ export default {
       geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
 
       const material = new THREE.PointsMaterial({
-        size: 1,
+        size: DOT_SCALE,
         vertexColors: true,
         ...(dotMap && { map: dotMap, transparent: true, depthWrite: false })
       });
@@ -627,7 +668,7 @@ export default {
       this.applyViewport();
     },
     transitionToWorld(delay) {
-      this._timers.push(setTimeout(() => {
+      this.later(() => {
         this._glitchOut = true;
         if (this.audio) {
           const song = this.audio;
@@ -637,7 +678,7 @@ export default {
         }
         playSound('transition').catch(err => console.warn('Transition sound could not play:', err));
         this.tvTurnOff();
-      }, delay * 1000));
+      }, delay * 1000);
     },
     tvTurnOff() {
       const screen = this.$refs.screen;
@@ -675,6 +716,7 @@ export default {
         const now = performance.now();
         const dt = this._lastFrame ? (now - this._lastFrame) / 1000 : 0;
         this._lastFrame = now;
+        if (this._paused) return;
 
         if (!this.morphingToFace) {
           for (let i = 0; i < this._pointsMovementData.length; i++) {
@@ -744,7 +786,7 @@ export default {
       const ring = [];
       const ringFrac = new Float32Array(count);
       const pxPerUnit = (this.height / 2) / (800 * Math.tan((75 / 2) * Math.PI / 180));
-      this._ringDotSize = RING_DOT_PX / pxPerUnit;
+      this._ringDotSize = RING_DOT_PX * DOT_SCALE / pxPerUnit;
       for (let i = 0; i < count; i++) {
         const angle = Math.atan2(this._pointsBasePositions[i * 3 + 1], this._pointsBasePositions[i * 3]);
         const frac = (((Math.PI / 2 - angle) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) / (2 * Math.PI);
@@ -755,10 +797,10 @@ export default {
       }
       this._ringFrac = ringFrac;
 
-      this._timers.push(setTimeout(() => {
+      this.later(() => {
         const voiceDone = this.speak('accessGranted');
-        voiceDone.then(() => !this._unmounted && this._timers.push(setTimeout(() => this.playSong(), SONG_DELAY * 1000)));
-        voiceDone.then(() => !this._unmounted && this._timers.push(setTimeout(() => {
+        voiceDone.then(() => !this._unmounted && this.later(() => this.playSong(), SONG_DELAY * 1000));
+        voiceDone.then(() => !this._unmounted && this.later(() => {
           this.morphingToFace = true;
           this._dimState = { level: 1 };
           this._dimTween = gsap.to(this._dimState, {
@@ -769,12 +811,12 @@ export default {
           gsap.to(this.points.material, { size: this._ringDotSize, duration: RING_FORM_DURATION, ease: 'power3.inOut' });
           gsap.to(this.$refs.counter, { opacity: 1, duration: 0.15, ease: 'power1.out' });
           const pxPerUnit = (this.height / 2) / (800 * Math.tan((75 / 2) * Math.PI / 180));
-          this._orbit.material.size = ORBIT.dotPx / pxPerUnit;
+          this._orbit.material.size = ORBIT.dotPx * DOT_SCALE / pxPerUnit;
           this._orbit.visible = true;
           gsap.to(this._orbit.material, { opacity: 1, duration: 0.6, ease: 'power1.out', delay: RING_FORM_DURATION * 0.6 });
           this._counting = true;
-        }, PERSONALITY_DELAY * 1000)));
-      }, FIRST_VOICE_DELAY * 1000));
+        }, PERSONALITY_DELAY * 1000));
+      }, FIRST_VOICE_DELAY * 1000);
     },
     scanInFace() {
       const face = this.faceTargetPositions;
@@ -798,13 +840,13 @@ export default {
       });
       this._lineX = lineX;
 
-      this._timers.push(setTimeout(() => {
+      this.later(() => {
         this.morphingToFace = true;
         const line = face.map((p, i) => ({ x: lineX[i], y: top, z: 0 }));
         const white = new Float32Array(face.length).fill(1);
         this.morphPoints(line, white, LINE_FORM_DURATION, 'power3.inOut');
-        gsap.to(this.points.material, { size: 1, duration: LINE_FORM_DURATION, ease: 'power3.inOut' });
-      }, LINE_FORM_START * 1000));
+        gsap.to(this.points.material, { size: DOT_SCALE, duration: LINE_FORM_DURATION, ease: 'power3.inOut' });
+      }, LINE_FORM_START * 1000);
 
       this._scanTween = gsap.to(this._scan, {
         y: bottom,
@@ -839,9 +881,9 @@ export default {
       if (!this._views) return;
       const steps = [...this._views, this.faceTargetPositions];
       steps.forEach((targets, i) => {
-        this._timers.push(setTimeout(() => {
+        this.later(() => {
           if (this._scan) this._scan.targets = targets;
-        }, (ROTATION_START + i * VIEW_INTERVAL) * 1000));
+        }, (ROTATION_START + i * VIEW_INTERVAL) * 1000);
       });
     },
     playSong() {
@@ -872,13 +914,13 @@ export default {
           if (done) return;
           begin();
           done = true;
-          clearTimeout(timeout);
+          this.cancelTimer(timeout);
           voice.removeEventListener('ended', finish);
           voice.removeEventListener('error', finish);
           this.duckMusic(false);
           resolve();
         };
-        const timeout = setTimeout(finish, VOICE_TIMEOUT * 1000);
+        const timeout = this.later(finish, VOICE_TIMEOUT * 1000);
         voice.addEventListener('ended', finish);
         voice.addEventListener('error', finish);
         voice.addEventListener('playing', begin);
@@ -905,9 +947,12 @@ export default {
   },
   beforeUnmount() {
     window.removeEventListener("resize", this.handleResize);
+    document.removeEventListener("visibilitychange", this.handleVisibility);
     if (window.visualViewport) window.visualViewport.removeEventListener("resize", this.handleResize);
     cancelAnimationFrame(this._rafId);
-    this._timers.forEach(clearTimeout);
+    this._timers.forEach(timer => clearTimeout(timer.id));
+    this._timers.clear();
+    if (this._paused) gsap.globalTimeline.resume();
     if (this._morphTween) this._morphTween.kill();
     if (this._imageTL) this._imageTL.kill();
     if (this._scanTween) this._scanTween.kill();

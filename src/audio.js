@@ -65,7 +65,37 @@ export function unlockSounds(keys) {
   });
 }
 
+const hiddenPaused = new Set();
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    Object.values(sounds).forEach(audio => {
+      if (!audio.paused && !audio.unlocking) {
+        audio.pause();
+        hiddenPaused.add(audio);
+      }
+    });
+    if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {});
+  } else {
+    if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+    hiddenPaused.forEach(audio => {
+      const played = audio.play();
+      if (played) played.catch(err => console.warn('Audio could not resume:', err));
+    });
+    hiddenPaused.clear();
+  }
+});
+
 export function playSound(key) {
+  if (document.hidden) {
+    const audio = sounds[key];
+    if (audio && !DECODED.includes(key)) {
+      audio.unlocking = false;
+      audio.muted = false;
+      hiddenPaused.add(audio);
+    }
+    return Promise.resolve();
+  }
   if (ctx && ctx.state === 'running' && buffers[key]) {
     const source = ctx.createBufferSource();
     source.buffer = buffers[key];

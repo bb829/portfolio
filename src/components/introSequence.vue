@@ -5,7 +5,7 @@
       <div ref="threeContainer" class="three-container">
         <div ref="canvasContainer" class="canvas-container"></div>
       </div>
-      <div ref="counter" class="loading-counter glitch-target fringe" :style="counterStyle">
+      <div ref="counter" class="loading-counter glitch-target fringe" :class="{ 'percent-inside': isMobile }" :style="counterStyle">
         <transition name="phase" mode="out-in">
           <div :key="loadingPhase" class="phase-title">{{ loadingPhase }}</div>
         </transition>
@@ -75,7 +75,7 @@ const ASSETS = {
 };
 
 const RING_FORM_DURATION = 1.5;
-const RING_RADIUS = IS_MOBILE ? 90 : 130;
+const RING_RADIUS = IS_MOBILE ? 70 : 130;
 const RING_DOTS = 120;
 const RING_DOT_PX = 2;
 const RING_DIM = 0.15;
@@ -203,6 +203,7 @@ export default {
       glitching: false,
       glitchStyle: {},
       glitchBars: [],
+      isMobile: IS_MOBILE,
       offsetY: 0
     };
   },
@@ -212,8 +213,9 @@ export default {
       const pxPerUnit = (this.height / 2) / (800 * Math.tan((75 / 2) * Math.PI / 180));
       const ringEdge = (RING_RADIUS + ORBIT.width / 2 + ORBIT.jitter) * pxPerUnit;
       return {
-        justifyContent: 'flex-start',
-        paddingTop: `${this.height / 2 - this.offsetY + ringEdge + COUNTER_GAP_PX}px`
+        top: `${-this.offsetY}px`,
+        bottom: `${this.offsetY}px`,
+        '--title-offset': `${ringEdge + COUNTER_GAP_PX}px`
       };
     }
   },
@@ -1099,6 +1101,15 @@ export default {
   pointer-events: none;
   color: #fff;
   font-family: 'Fira Sans', sans-serif;
+}
+
+.loading-counter.percent-inside .phase-title {
+  position: absolute;
+  top: calc(50% + var(--title-offset));
+  left: 0;
+  right: 0;
+  margin: 0;
+  text-align: center;
 }
 
 .phase-title {

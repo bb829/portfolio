@@ -37,7 +37,7 @@ const FACE_SCALE = 1.05;
 const IS_MOBILE = window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 768;
 const POINT_COUNT = IS_MOBILE ? 14536 : 70000;
 const MOBILE_FIT = { width: 0.85, height: 0.7 };
-const MOBILE_FACE_SCALE = 0.75;
+const MOBILE_FACE_SCALE = 0.95;
 
 function createDotTexture() {
   const size = 64;
@@ -80,7 +80,7 @@ const RING_DIM = 0.15;
 const COUNTER_GAP_PX = 12;
 const ORBIT = {
   dots: 140,
-  period: 1.8,
+  period: 1.44,
   spread: 0.32,
   width: 9,
   dotPx: 1.6,
@@ -847,7 +847,7 @@ export default {
     playSong() {
       if (!this._song) return;
       this.audio = this._song;
-      const started = this.audio.play();
+      const started = playSound('song');
       if (started) started.catch(err => console.warn('Song could not play:', err));
     },
     initVoices() {
@@ -883,7 +883,7 @@ export default {
         voice.addEventListener('error', finish);
         voice.addEventListener('playing', begin);
         this.duckMusic(true);
-        const started = voice.play();
+        const started = playSound(key);
         if (started) started.catch(err => { console.warn('Voice-over could not play:', err); finish(); });
       });
       this._voiceQueue = this._voiceQueue.then(play);

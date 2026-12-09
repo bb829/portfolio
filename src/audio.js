@@ -50,15 +50,18 @@ export function unlockSounds(keys) {
   keys.forEach(key => {
     const audio = sounds[key];
     if (!audio || !audio.paused) return;
+    audio.unlocking = true;
     audio.muted = true;
-    const reset = () => {
+    const done = () => {
+      if (!audio.unlocking) return;
+      audio.unlocking = false;
       audio.pause();
       audio.currentTime = 0;
       audio.muted = false;
     };
     const played = audio.play();
-    if (played) played.then(reset, () => { audio.muted = false; });
-    else reset();
+    if (played) played.then(done, done);
+    else done();
   });
 }
 
@@ -71,5 +74,9 @@ export function playSound(key) {
     return Promise.resolve();
   }
   const audio = sounds[key];
-  return (audio && audio.play()) || Promise.resolve();
+  if (!audio) return Promise.resolve();
+  audio.unlocking = false;
+  audio.muted = false;
+  audio.volume = 1;
+  return audio.play() || Promise.resolve();
 }

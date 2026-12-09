@@ -12,7 +12,7 @@
 <script>
 
 import { ref } from 'vue';
-import { sounds } from '@/audio';
+import { sounds, unlockSounds } from '@/audio';
 
 export default {
   name: 'loginForm',
@@ -28,6 +28,7 @@ export default {
       if (password.value === 'bb') {
         const played = passcodeSound.play();
         if (played) played.catch(err => console.warn('Passcode sound could not play:', err));
+        unlockSounds(['song', 'transition']);
         isLoggedIn.value = true;
         console.log('Logged in successfully!');
         emit('login-status', isLoggedIn.value);

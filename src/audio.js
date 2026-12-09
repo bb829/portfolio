@@ -23,3 +23,19 @@ Object.entries(SOURCES).forEach(([key, url]) => {
     })
     .catch(err => console.warn('Audio preload failed:', err));
 });
+
+export function unlockSounds(keys) {
+  keys.forEach(key => {
+    const audio = sounds[key];
+    if (!audio || !audio.paused) return;
+    audio.muted = true;
+    const reset = () => {
+      audio.pause();
+      audio.currentTime = 0;
+      audio.muted = false;
+    };
+    const played = audio.play();
+    if (played) played.then(reset, () => { audio.muted = false; });
+    else reset();
+  });
+}

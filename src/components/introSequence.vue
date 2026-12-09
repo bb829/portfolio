@@ -34,7 +34,16 @@ import '@fontsource/fira-sans/400.css';
 import { sounds } from '@/audio';
 
 const FACE_SCALE = 1.05;
-const POINT_COUNT = 70000;
+const IS_MOBILE = window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 768;
+const POINT_COUNT = IS_MOBILE ? 35000 : 70000;
+const MOBILE_FIT = { width: 0.85, height: 0.7 };
+
+function subsample(arr, n) {
+  if (!arr || arr.length <= n) return arr;
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) out[i] = arr[Math.floor(i * arr.length / n)];
+  return markRaw(out);
+}
 
 const ASSETS = {
   face: { url: '/json/face_point_cloud_mesh.json', weight: 1307 },
@@ -205,9 +214,10 @@ export default {
         const [faceBuf, ...rest] = await Promise.all(list.map((a, i) => fetchWithProgress(a.url, track(i))));
         const photoBuf = rest.pop();
         const face = parsePointCloud(faceBuf);
-        this.faceTargetPositions = face.targets;
+        this.faceTargetPositions = subsample(face.targets, POINT_COUNT);
         this._faceImageFrame = face.image;
-        this._views = rest.map(parseViewPoints);
+        this._views = rest.map(buf => subsample(parseViewPoints(buf), POINT_COUNT));
+        this.fitFace([this.faceTargetPositions, ...this._views]);
         this._photoUrl = URL.createObjectURL(new Blob([photoBuf], { type: 'image/jpeg' }));
         this.$refs.faceImage.src = this._photoUrl;
         this.layoutFaceImage();
@@ -217,6 +227,34 @@ export default {
       }
       this._loadProgress = 1;
       this._loaded = true;
+    },
+    fitFace(shapes) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      shapes[0].forEach(p => {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      });
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      let scale = 1;
+      if (IS_MOBILE) {
+        let extX = 0, extY = 0;
+        shapes.forEach(s => s.forEach(p => {
+          extX = Math.max(extX, Math.abs(p.x - cx));
+          extY = Math.max(extY, Math.abs(p.y - cy));
+        }));
+        const halfH = this._camera.position.z * Math.tan(THREE.MathUtils.degToRad(this._camera.fov) / 2);
+        const halfW = halfH * (this.width / this.height);
+        scale = Math.min(1, (halfW * MOBILE_FIT.width) / extX, (halfH * MOBILE_FIT.height) / extY);
+      }
+      shapes.forEach(s => s.forEach(p => {
+        p.x = (p.x - cx) * scale;
+        p.y = (p.y - cy) * scale;
+        p.z *= scale;
+      }));
+      this._faceFit = { cx, cy, scale };
     },
     updateLoading(dt) {
       if (this._finalRender) return;
@@ -416,11 +454,13 @@ export default {
       if (!frame || !img || !this._camera) return;
       const fov = THREE.MathUtils.degToRad(this._camera.fov);
       const pxPerUnit = (this.height / 2) / (this._camera.position.z * Math.tan(fov / 2));
-      const k = frame.scale * FACE_SCALE * pxPerUnit;
+      const fit = this._faceFit || { cx: 0, cy: 0, scale: 1 };
+      const unit = fit.scale * pxPerUnit;
+      const k = frame.scale * FACE_SCALE * unit;
       img.style.width = `${frame.width * k}px`;
       img.style.height = `${frame.height * k}px`;
-      img.style.left = `${this.width / 2 - (frame.cx + 0.5) * k}px`;
-      img.style.top = `${this.height / 2 - (frame.cy + 0.5) * k}px`;
+      img.style.left = `${this.width / 2 - (frame.cx + 0.5) * k - fit.cx * unit}px`;
+      img.style.top = `${this.height / 2 - (frame.cy + 0.5) * k + fit.cy * unit}px`;
     },
     swapToFaceImage() {
       const img = this.$refs.faceImage;

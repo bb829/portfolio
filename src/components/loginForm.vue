@@ -38,7 +38,7 @@ export default {
     const input = ref(null);
 
     const login = () => {
-      if (password.value === 'bb') {
+      if (password.value === 'vISION') {
         playSound('passcode').catch(err => console.warn('Passcode sound could not play:', err));
         unlockSounds(['song', 'transition']);
         if (input.value) input.value.blur();

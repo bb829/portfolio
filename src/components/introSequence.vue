@@ -1,17 +1,28 @@
 <template>
-  <div class="introSequence" :class="{ glitching: glitching }" :style="glitchStyle">
-    <div ref="screen" class="tv-screen">
+  <div class="introSequence" :class="{ glitching: glitching, 'on-white': onWhite }" :style="glitchStyle">
+    <div class="tv-screen">
       <div class="overlay"></div>
+      <div ref="planet" class="planet glitch-target"></div>
+      <div ref="travelContainer" class="canvas-container"></div>
       <div ref="threeContainer" class="three-container">
         <div ref="canvasContainer" class="canvas-container"></div>
       </div>
-      <div ref="counter" class="loading-counter glitch-target fringe" :class="{ 'percent-inside': isMobile }" :style="counterStyle">
+      <div ref="counter" class="loading-counter glitch-target fringe" :style="counterStyle">
         <transition name="phase" mode="out-in">
           <div :key="loadingPhase" class="phase-title">{{ loadingPhase }}</div>
         </transition>
         <div class="percent">{{ displayPercent }}%</div>
       </div>
       <img ref="faceImage" class="face-image glitch-target glitch-fringe" alt="" />
+      <video ref="motorVideo" class="motor-video" muted playsinline preload="auto"></video>
+      <video v-for="(url, i) in meUrls" :key="'me' + i" :ref="el => setClipVideo('me', el, i)" class="motor-video" muted
+        playsinline preload="auto"></video>
+      <video v-for="(url, i) in rideUrls" :key="i" :ref="el => setClipVideo('ride', el, i)" class="motor-video" muted
+        playsinline preload="auto"></video>
+      <div ref="motorFlash" class="motor-flash"></div>
+      <div ref="wip" class="wip-screen">
+        <p ref="wipText" class="wip-text glitch-target fringe">Work in progress</p>
+      </div>
       <div ref="vhs" class="vhs" aria-hidden="true">
         <div class="vhs-noise"></div>
         <div class="vhs-scanlines"></div>
@@ -20,9 +31,7 @@
           :style="{ top: bar.top + '%', height: bar.height + 'px', transform: `translateX(${bar.shift}px)`, opacity: bar.opacity, backgroundColor: bar.tint }">
         </div>
       </div>
-      <div ref="tvFlash" class="tv-flash"></div>
     </div>
-    <div ref="crtLine" class="crt-line"></div>
   </div>
 </template>
 
@@ -32,17 +41,31 @@ import * as THREE from 'three';
 import { gsap } from 'gsap';
 import '@fontsource/fira-sans/400.css';
 import { sounds, playSound } from '@/audio';
+import { worldScreenPoints } from './worldComponent.vue';
+import motorVideoUrl from '@/assets/video/motor.mp4';
+import me1Url from '@/assets/video/me-1.mp4';
+import me2Url from '@/assets/video/me-2.mp4';
+import me3Url from '@/assets/video/me-3.mp4';
+import me4Url from '@/assets/video/me-4.mp4';
+import ride1Url from '@/assets/video/ride-1.mp4';
+import ride2Url from '@/assets/video/ride-2.mp4';
+import ride3Url from '@/assets/video/ride-3.mp4';
+import ride4Url from '@/assets/video/ride-4.mp4';
+import ride5Url from '@/assets/video/ride-5.mp4';
 
-const FACE_SCALE = 1.05;
+const FACE_SCALE = 0.75;
+const CAMERA_Z = 800;
+const CAMERA_FOV = 75;
+const WARP = { delay: 0, distance: 9000, fov: 110, duration: 0.5 };
 const IS_MOBILE = window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 768;
-const POINT_COUNT = IS_MOBILE ? 35000 : 70000;
+const POINT_COUNT = IS_MOBILE ? 6563 : 12000;
 const MOBILE_FIT = { width: 0.85, height: 0.7 };
 const MOBILE_FACE_SCALE = 0.75;
-const DOT_SCALE = IS_MOBILE ? 1.5 : 1;
-const FACE_DOT_SIZE = IS_MOBILE ? 2.2 : 1;
+const DOT_SCALE = IS_MOBILE ? 2.69 : 2;
+const FACE_DOT_SIZE = IS_MOBILE ? 6 : 4;
 
 function createDotTexture() {
-  const size = 64;
+  const size = 96;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -71,11 +94,14 @@ const ASSETS = {
     { url: '/json/face_view_3.bin', weight: 420 },
     { url: '/json/face_view_4.bin', weight: 420 }
   ],
-  photo: { url: '/images/face_photo.jpg', weight: 1552 }
+  photo: { url: '/images/face_photo.jpg', weight: 1552 },
+  video: { url: motorVideoUrl, weight: 5700 },
+  bike: ['front', 'front_left', 'side_left', 'back_left', 'back', 'back_right', 'side_right', 'front_right']
+    .map(view => ({ url: `/json/bike_view_${view}.bin`, weight: 144 }))
 };
 
 const RING_FORM_DURATION = 1.5;
-const RING_RADIUS = IS_MOBILE ? 70 : 130;
+const RING_RADIUS = 70;
 const RING_DOTS = 120;
 const RING_DOT_PX = 2;
 const RING_DIM = 0.15;
@@ -91,10 +117,48 @@ const ORBIT = {
   jitter: 1.5
 };
 const LOADING_PHASES = [
-  { title: 'INITIALIZING PERSONALITY', end: 0.6, duration: 6.3 },
-  { title: 'INITIALIZING GEOMETRY', end: 1, duration: 4.5 }
+  { title: 'INITIALIZING PERSONALITY', end: 0.6, duration: 4.1 },
+  { title: 'INITIALIZING GEOMETRY', end: 1, duration: 2.9 }
 ];
 const FINAL_TITLE = 'PREPARING VERTEX';
+const VEHICLE_PHASES = [
+  { title: 'ACCESSING VEHICLE API', end: 0.4, duration: 5.6 },
+  { title: 'GATHERING PERFORMANCE DIAGNOSTICS', end: 0.75, duration: 5 },
+  { title: 'PREPARING VERTEX', end: 1, duration: 3.4 }
+];
+const BIKE_HOLD = 1;
+const APPROACH_PHASES = [
+  { title: 'RETRIEVING ACCESS DATA', end: 0.35, duration: 4.9 },
+  { title: 'OPTIMIZING CONNECTION', end: 0.7, duration: 4.9 },
+  { title: 'APPROACHING...', end: 1, duration: 4.2 }
+];
+const FACE_HOLD = 1;
+const SONG_CUES = { vehicle: 20.15, approach: 44.35 };
+const LOADING_FIT = [0.4, 3];
+const ME_URLS = [me1Url, me2Url, me3Url, me4Url];
+const INTRO_BEAT = { first: 0.15, beat: 0.5, beatsPerBar: 4 };
+const ME_BEATS = { first: 0, every: 6, show: 3 };
+const CLIP_LATE = 0.5;
+const RIDE_URLS = [ride1Url, ride2Url, ride3Url, ride4Url, ride5Url];
+const SONG_BEAT = { first: 20.005, beat: 0.4, beatsPerBar: 4 };
+const RIDE_BARS = { firstBar: 2, everyBars: 2, length: 1 };
+const RIDE_PINNED = { 3: 33.0 };
+const MOTOR_VIDEO = { length: 2, flashIn: [0.05, 0.05, 0.05, 0.05], flickerOut: [0.07, 0.05, 0.07, 0.05] };
+const RING_SWAP = { flicker: [0.07, 0.05, 0.07, 0.05], gap: 0.15, appear: 0.35 };
+const COUNTDOWN = { digits: [3, 2, 1], height: 0.32, stroke: 3, dotPx: 1.5, morph: 0.6, hold: 1 };
+const TRAVEL = { dots: IS_MOBILE ? 6000 : 14000, depth: 6000, near: 500, minDistance: 300, speed: 420, opacity: 0.8, fadeIn: 0.6, early: 0.3 };
+const SONG_LENGTH = 65.69;
+const WIP_TEXT = { delay: 1.0, flicker: [0.07, 0.05, 0.07, 0.05] };
+const PLANET = { top: 0.5, basePx: 100, startPx: 3, endFrac: 0.1, fadeIn: 1.2, hit: 0.6, hitSpeed: 25, soundLead: 0.3 };
+const WORLD_HANDOFF = { morph: 1.4, dotPx: 2.5, fade: 0.6 };
+const DIGIT_PATHS = {
+  1: ctx => { ctx.moveTo(0.22, 0.2); ctx.lineTo(0.45, 0); ctx.lineTo(0.45, 1); },
+  2: ctx => { ctx.arc(0.5, 0.28, 0.28, Math.PI * 1.05, Math.PI * 0.2); ctx.lineTo(0.12, 1); ctx.lineTo(0.9, 1); },
+  3: ctx => {
+    ctx.arc(0.5, 0.26, 0.24, Math.PI * 1.1, Math.PI * 0.5);
+    ctx.arc(0.5, 0.74, 0.26, -Math.PI * 0.5, Math.PI * 0.9);
+  }
+};
 const FINAL_TITLE_DURATION = 0.28;
 const PHASE_SWITCH_PAUSE = 0.6;
 const STEP_SIZE = [0.005, 0.03];
@@ -125,18 +189,12 @@ const VIEW_INTERVAL = 0.3;
 const ROTATION_START = SCAN_END + VIEW_INTERVAL;
 const ROTATION_END = ROTATION_START + ASSETS.views.length * VIEW_INTERVAL;
 const IMAGE_SWAP_START = Math.max(SCAN_END, ROTATION_END) + 1;
-const TRANSITION_START = IMAGE_SWAP_START + 3.8;
-const SONG_FADE_OUT = 0.4;
-const TV_OFF = {
-  collapse: 0.16,
-  hold: 0.07,
-  shrink: 0.22,
-  afterglow: 0.6
-};
-const IMAGE_FLICKER = [0.1, 0.08, 0.06, 0.05];
+const IMAGE_FLICKER = [0.07, 0.03, 0.06, 0.03, 0.05, 0.04, 0.04];
+const IMAGE_FLICKER_OPACITY = 1;
+const FACE_SHAKE = { distance: 14, burst: 30, swingSpeed: [8, 30], out: 0.15, back: 0.4 };
 
 async function fetchWithProgress(url, onProgress) {
-  const res = await fetch(url);
+  const res = await fetch(url, { cache: 'no-cache' });
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   const total = Number(res.headers.get('Content-Length')) || 0;
   if (!res.body || !res.body.getReader) {
@@ -189,9 +247,14 @@ function parseViewPoints(buffer) {
 
 export default {
   name: 'introSequence',
-  emits: ['intro-done'],
+  props: {
+    worldReady: Boolean
+  },
+  emits: ['show-world', 'intro-done'],
   data() {
     return {
+      rideUrls: RIDE_URLS,
+      meUrls: ME_URLS,
       points: null,
       audio: null,
       width: window.innerWidth,
@@ -201,15 +264,14 @@ export default {
       displayPercent: 0,
       loadingPhase: LOADING_PHASES[0].title,
       glitching: false,
+      onWhite: false,
       glitchStyle: {},
       glitchBars: [],
-      isMobile: IS_MOBILE,
       offsetY: 0
     };
   },
   computed: {
     counterStyle() {
-      if (!IS_MOBILE) return null;
       const pxPerUnit = (this.height / 2) / (800 * Math.tan((75 / 2) * Math.PI / 180));
       const ringEdge = (RING_RADIUS + ORBIT.width / 2 + ORBIT.jitter) * pxPerUnit;
       return {
@@ -227,15 +289,21 @@ export default {
     this._stepWait = 0;
     this.initVoices();
     this._phaseElapsed = 0;
+    this._phases = LOADING_PHASES;
+    this._finalTitle = FINAL_TITLE;
+    this._onLoadingDone = () => this.startSequence();
+    this._loadingCue = { at: SONG_CUES.vehicle, after: this.faceSequenceLength() };
+    this._loadingStart = null;
     this.measure();
     this.initThree();
     this.animate();
+    this.animateThreeContainer();
     this.whenViewportSettled(() => {
       this.handleResize();
-      this.animateThreeContainer();
       this.loadingRing();
     });
     this.loadAssets();
+    this.loadClips('me', ME_URLS);
     this.initVhs();
     window.addEventListener("resize", this.handleResize);
     document.addEventListener("visibilitychange", this.handleVisibility);
@@ -243,7 +311,7 @@ export default {
   },
   methods: {
     async loadAssets() {
-      const list = [ASSETS.face, ...ASSETS.views, ASSETS.photo];
+      const list = [ASSETS.face, ...ASSETS.views, ASSETS.photo, ...ASSETS.bike, ASSETS.video];
       const totalWeight = list.reduce((sum, a) => sum + a.weight, 0);
       const fractions = list.map(() => 0);
       const track = i => f => {
@@ -251,13 +319,20 @@ export default {
         this._loadProgress = list.reduce((sum, a, j) => sum + a.weight * fractions[j], 0) / totalWeight;
       };
       try {
-        const [faceBuf, ...rest] = await Promise.all(list.map((a, i) => fetchWithProgress(a.url, track(i))));
-        const photoBuf = rest.pop();
+        const buffers = await Promise.all(list.map((a, i) => fetchWithProgress(a.url, track(i))));
+        const faceBuf = buffers[0];
+        const viewBufs = buffers.slice(1, 1 + ASSETS.views.length);
+        const photoBuf = buffers[1 + ASSETS.views.length];
+        const bikeBufs = buffers.slice(2 + ASSETS.views.length, 2 + ASSETS.views.length + ASSETS.bike.length);
+        this._videoUrl = URL.createObjectURL(new Blob([buffers[buffers.length - 1]], { type: 'video/mp4' }));
+        this.$refs.motorVideo.src = this._videoUrl;
         const face = parsePointCloud(faceBuf);
         this.faceTargetPositions = subsample(face.targets, POINT_COUNT);
         this._faceImageFrame = face.image;
-        this._views = rest.map(buf => subsample(parseViewPoints(buf), POINT_COUNT));
-        this.fitFace([this.faceTargetPositions, ...this._views]);
+        this._views = viewBufs.map(buf => subsample(parseViewPoints(buf), POINT_COUNT));
+        this._faceFit = this.fitShapes([this.faceTargetPositions, ...this._views]);
+        this._bikeViews = bikeBufs.map(buf => subsample(parseViewPoints(buf), POINT_COUNT));
+        this.fitShapes(this._bikeViews);
         this._photoUrl = URL.createObjectURL(new Blob([photoBuf], { type: 'image/jpeg' }));
         this.$refs.faceImage.src = this._photoUrl;
         this.layoutFaceImage();
@@ -268,8 +343,28 @@ export default {
       }
       this._loadProgress = 1;
       this._loaded = true;
+      this.loadClips('ride', RIDE_URLS);
     },
-    fitFace(shapes) {
+    setClipVideo(set, el, i) {
+      if (!this._clipEls) this._clipEls = { me: [], ride: [] };
+      this._clipEls[set][i] = el;
+    },
+    loadClips(set, urls) {
+      if (!this._clipBlobUrls) this._clipBlobUrls = [];
+      urls.forEach((url, i) => {
+        fetch(url)
+          .then(res => (res.ok ? res.blob() : Promise.reject(new Error(`${url}: HTTP ${res.status}`))))
+          .then(blob => {
+            if (this._unmounted) return;
+            const blobUrl = URL.createObjectURL(blob);
+            this._clipBlobUrls.push(blobUrl);
+            const video = this._clipEls && this._clipEls[set][i];
+            if (video) video.src = blobUrl;
+          })
+          .catch(err => console.warn('Video clip could not load:', err));
+      });
+    },
+    fitShapes(shapes) {
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
       shapes[0].forEach(p => {
         if (p.x < minX) minX = p.x;
@@ -286,7 +381,7 @@ export default {
           extX = Math.max(extX, Math.abs(p.x - cx));
           extY = Math.max(extY, Math.abs(p.y - cy));
         }));
-        const halfH = this._camera.position.z * Math.tan(THREE.MathUtils.degToRad(this._camera.fov) / 2);
+        const halfH = CAMERA_Z * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV) / 2);
         const halfW = halfH * (this.width / this.height);
         scale = Math.min(1, (halfW * MOBILE_FIT.width) / extX, (halfH * MOBILE_FIT.height) / extY) * MOBILE_FACE_SCALE;
       }
@@ -295,18 +390,20 @@ export default {
         p.y = (p.y - cy) * scale;
         p.z *= scale;
       }));
-      this._faceFit = { cx, cy, scale };
+      return { cx, cy, scale };
     },
     updateLoading(dt) {
       if (this._finalRender) return;
+      if (this._loadingStart === null) this._loadingStart = performance.now();
+      this.fitLoadingToSong();
       this._phaseElapsed += dt;
       this._stepWait -= dt;
 
       const shown = this._shownProgress;
-      const phaseIndex = LOADING_PHASES.findIndex(p => shown < p.end);
+      const phaseIndex = this._phases.findIndex(p => shown < p.end);
       if (phaseIndex === -1) return;
-      const phase = LOADING_PHASES[phaseIndex];
-      const isLast = phaseIndex === LOADING_PHASES.length - 1;
+      const phase = this._phases[phaseIndex];
+      const isLast = phaseIndex === this._phases.length - 1;
       if (isLast && this._loaded && this._phaseElapsed >= phase.duration - FINAL_TITLE_DURATION) {
         this.startFinalRender(phaseIndex);
         return;
@@ -317,7 +414,7 @@ export default {
       }
       if (this._stepWait > 0) return;
       const size = Math.random() < BIG_STEP.chance ? randomIn(BIG_STEP.size) : randomIn(STEP_SIZE);
-      const start = phaseIndex > 0 ? LOADING_PHASES[phaseIndex - 1].end : 0;
+      const start = phaseIndex > 0 ? this._phases[phaseIndex - 1].end : 0;
       const pace = start + (phase.end - start) * Math.min(1, this._phaseElapsed / phase.duration);
       const next = Math.min(this._loadProgress, phase.end, pace, shown + size);
       if (next <= shown) return;
@@ -329,9 +426,37 @@ export default {
       this.showProgress(next);
       this._stepWait = Math.random() < STALL.chance ? randomIn(STALL.wait) : randomIn(STEP_WAIT);
     },
+    songTime() {
+      const song = this.audio;
+      if (!song || song.paused || song.currentTime <= 0) return null;
+      return song.currentTime;
+    },
+    faceSequenceLength() {
+      const flicker = IMAGE_FLICKER.reduce((sum, d) => sum + d, 0);
+      return IMAGE_SWAP_START + flicker + FACE_SHAKE.out + FACE_SHAKE.back + FACE_HOLD + this.ringSwapLead();
+    },
+    ringSwapLead() {
+      return RING_SWAP.flicker.reduce((sum, d) => sum + d, 0) + RING_SWAP.gap;
+    },
+    bikeSequenceLength() {
+      const views = this._bikeViews ? this._bikeViews.length : ASSETS.bike.length;
+      return ROTATION_START + (views - 1) * VIEW_INTERVAL + BIKE_HOLD + this.ringSwapLead();
+    },
+    fitLoadingToSong() {
+      const cue = this._loadingCue;
+      if (!cue) return;
+      const now = this.songTime();
+      if (now === null) return;
+      this._loadingCue = null;
+      const elapsed = (performance.now() - this._loadingStart) / 1000;
+      const total = this._phases.reduce((sum, p) => sum + p.duration, 0);
+      const target = cue.at - cue.after - now + elapsed;
+      const k = Math.min(LOADING_FIT[1], Math.max(LOADING_FIT[0], target / total));
+      this._phases = this._phases.map(p => ({ ...p, duration: p.duration * k }));
+    },
     startFinalRender(phaseIndex) {
       this._finalRender = true;
-      this.loadingPhase = FINAL_TITLE;
+      if (this._finalTitle) this.loadingPhase = this._finalTitle;
       const from = this._shownProgress;
       const state = { p: from };
       this._finalTween = gsap.to(state, {
@@ -350,14 +475,14 @@ export default {
       this.fillRing(progress);
     },
     completePhase(phaseIndex) {
-      const phase = LOADING_PHASES[phaseIndex];
+      const phase = this._phases[phaseIndex];
       this.showProgress(phase.end);
-      if (phaseIndex === LOADING_PHASES.length - 1) {
+      if (phaseIndex === this._phases.length - 1) {
         this._counting = false;
-        this.startSequence();
+        this._onLoadingDone();
         return;
       }
-      this.loadingPhase = LOADING_PHASES[phaseIndex + 1].title;
+      this.loadingPhase = this._phases[phaseIndex + 1].title;
       this._phaseElapsed = 0;
       this._stepWait = PHASE_SWITCH_PAUSE;
     },
@@ -374,20 +499,19 @@ export default {
       }
       colAttr.needsUpdate = true;
     },
-    startSequence() {
+    hideLoadingRing() {
       gsap.to(this.$refs.counter, { opacity: 0, duration: 0.3, ease: 'power1.in', delay: LINE_FORM_START });
       gsap.to(this._orbit.material, {
         opacity: 0, duration: 0.3, ease: 'power1.in', delay: LINE_FORM_START,
         onComplete: () => { this._orbit.visible = false; }
       });
-      if (this._loadFailed) {
-        this.transitionToWorld(LINE_FORM_START);
-        return;
-      }
-      this.scanInFace();
-      this.rotateHead();
+    },
+    startSequence() {
+      this.hideLoadingRing();
+      if (this._loadFailed) return;
+      this.scanIn(this.faceTargetPositions, [this.faceTargetPositions, ...this._views]);
+      this.rotateThrough([...this._views, this.faceTargetPositions]);
       this.swapToFaceImage();
-      this.transitionToWorld(TRANSITION_START);
     },
     updateOrbit(time) {
       const posAttr = this._orbit.geometry.attributes.position;
@@ -444,6 +568,8 @@ export default {
         timer.remaining = Math.max(0, timer.remaining - (now - timer.start));
       });
       gsap.globalTimeline.pause();
+      this._clipsWerePlaying = this.clipVideos().filter(video => !video.paused);
+      this._clipsWerePlaying.forEach(video => video.pause());
     },
     resumeIntro() {
       if (!this._paused) return;
@@ -451,6 +577,84 @@ export default {
       this._lastFrame = null;
       gsap.globalTimeline.resume();
       this._timers.forEach(timer => this.startTimer(timer));
+      (this._clipsWerePlaying || []).forEach(video => {
+        const played = video.play();
+        if (played) played.catch(() => this.hideClip(video));
+      });
+      this._clipsWerePlaying = [];
+    },
+    clipVideos() {
+      const sets = this._clipEls || { me: [], ride: [] };
+      return [this.$refs.motorVideo, ...sets.me, ...sets.ride].filter(Boolean);
+    },
+    playMotorVideo() {
+      if (!this._videoUrl) return;
+      this.playClip(this.$refs.motorVideo, '#fff', 2);
+      this._ridesArmed = true;
+      this._nextRide = 0;
+    },
+    playClip(video, flashColor, fallbackLength, showFor = null) {
+      const flash = this.$refs.motorFlash;
+      if (!video) return;
+      if (!this._clipTLs) this._clipTLs = new Map();
+      video.currentTime = 0;
+      video.onended = () => this.hideClip(video);
+      if (this._clipTLs.has(video)) this._clipTLs.get(video).kill();
+      const flickerOut = MOTOR_VIDEO.flickerOut.reduce((sum, d) => sum + d, 0);
+      const full = Number.isFinite(video.duration) ? video.duration : fallbackLength;
+      const length = showFor ? Math.min(showFor, full) : full;
+      gsap.set(flash, { backgroundColor: flashColor });
+      const tl = gsap.timeline().set(video, { opacity: 1 });
+      MOTOR_VIDEO.flashIn.forEach((duration, i) => {
+        tl.set(flash, { opacity: i % 2 === 0 ? 1 : 0 }).to({}, { duration });
+      });
+      tl.set(flash, { opacity: 0 });
+      MOTOR_VIDEO.flickerOut.forEach((duration, i) => {
+        tl.set(video, { opacity: i % 2 === 0 ? 0 : 1 }, i === 0 ? Math.max(0, length - flickerOut) : '>')
+          .to({}, { duration });
+      });
+      tl.call(() => this.hideClip(video));
+      this._clipTLs.set(video, tl);
+      const played = video.play();
+      if (played) played.catch(err => { console.warn('Video clip could not play:', err); this.hideClip(video); });
+    },
+    hideClip(video) {
+      if (!video) return;
+      if (this._clipTLs && this._clipTLs.has(video)) {
+        this._clipTLs.get(video).kill();
+        this._clipTLs.delete(video);
+      }
+      gsap.set([video, this.$refs.motorFlash], { opacity: 0 });
+      video.pause();
+    },
+    rideCues() {
+      const bar = SONG_BEAT.beat * SONG_BEAT.beatsPerBar;
+      return RIDE_URLS.map((url, i) => (i in RIDE_PINNED
+        ? RIDE_PINNED[i]
+        : SONG_BEAT.first + bar * (RIDE_BARS.firstBar + i * RIDE_BARS.everyBars)));
+    },
+    meCues() {
+      return ME_URLS.map((url, i) => INTRO_BEAT.first + INTRO_BEAT.beat * (ME_BEATS.first + i * ME_BEATS.every));
+    },
+    playDueClip(set, cues, nextKey, showFor) {
+      if (this[nextKey] >= cues.length) return;
+      const now = this.songTime();
+      if (now === null || now < cues[this[nextKey]]) return;
+      const late = now - cues[this[nextKey]] > CLIP_LATE;
+      const video = this._clipEls && this._clipEls[set][this[nextKey]];
+      this[nextKey]++;
+      if (!late && video && video.src && video.readyState >= 2) this.playClip(video, '#000', showFor, showFor);
+    },
+    updateRides() {
+      if (!this._meCueTimes) {
+        this._meCueTimes = this.meCues();
+        this._nextMe = 0;
+      }
+      this.playDueClip('me', this._meCueTimes, '_nextMe', INTRO_BEAT.beat * ME_BEATS.show);
+      if (!this._ridesArmed) return;
+      if (!this._rideCueTimes) this._rideCueTimes = this.rideCues();
+      const bar = SONG_BEAT.beat * SONG_BEAT.beatsPerBar;
+      this.playDueClip('ride', this._rideCueTimes, '_nextRide', bar * RIDE_BARS.length);
     },
     initVhs() {
       const size = 256;
@@ -477,16 +681,14 @@ export default {
       }, randomIn(GLITCH_INTERVAL) * 1000);
     },
     glitch() {
-      if (this._glitchOut) return;
       const length = randomIn(GLITCH_LENGTH);
       const frames = Math.max(2, Math.round(length / 0.04));
       for (let f = 0; f < frames; f++) {
         this.later(() => {
-          if (!this._glitchOut) this.glitchFrame(f, 1);
+          this.glitchFrame(f, 1);
         }, (f * length / frames) * 1000);
       }
       this.later(() => {
-        if (this._glitchOut) return;
         this.glitching = false;
         this._fringeSplitPx = 0;
         this._glitchShiftPx = 0;
@@ -515,7 +717,27 @@ export default {
       }));
     },
     animateThreeContainer() {
-      gsap.to('.three-container', { opacity: 1, ease: 'power4.out', duration: 1 });
+      const camera = this._camera;
+      gsap.set(this.$refs.threeContainer, { opacity: 1, delay: WARP.delay });
+      camera.position.z = CAMERA_Z + WARP.distance;
+      camera.fov = WARP.fov;
+      camera.updateProjectionMatrix();
+      gsap.to(camera, {
+        fov: CAMERA_FOV,
+        delay: WARP.delay,
+        duration: WARP.duration,
+        ease: 'expo.out',
+        onUpdate: () => camera.updateProjectionMatrix()
+      });
+      const material = this.points.material;
+      material.size = FACE_DOT_SIZE * camera.position.z / CAMERA_Z;
+      gsap.to(camera.position, {
+        z: CAMERA_Z,
+        delay: WARP.delay,
+        duration: WARP.duration,
+        ease: 'expo.out',
+        onUpdate: () => { if (!this.morphingToFace) material.size = FACE_DOT_SIZE * camera.position.z / CAMERA_Z; }
+      });
     },
     measure() {
       const rect = this.$el.getBoundingClientRect();
@@ -555,6 +777,7 @@ export default {
         this._renderer.setSize(this.width, this.height);
         this._sizedW = this.width;
         this._sizedH = this.height;
+        if (this._travelRenderer) this._travelRenderer.setSize(this.width, this.height);
       }
       this._camera.aspect = this.width / this.height;
       if (this.offsetY) this._camera.setViewOffset(this.width, this.height, 0, this.offsetY, this.width, this.height);
@@ -607,8 +830,8 @@ export default {
       const frame = this._faceImageFrame;
       const img = this.$refs.faceImage;
       if (!frame || !img || !this._camera) return;
-      const fov = THREE.MathUtils.degToRad(this._camera.fov);
-      const pxPerUnit = (this.height / 2) / (this._camera.position.z * Math.tan(fov / 2));
+      const fov = THREE.MathUtils.degToRad(CAMERA_FOV);
+      const pxPerUnit = (this.height / 2) / (CAMERA_Z * Math.tan(fov / 2));
       const fit = this._faceFit || { cx: 0, cy: 0, scale: 1 };
       const unit = fit.scale * pxPerUnit;
       const k = frame.scale * FACE_SCALE * unit;
@@ -620,20 +843,27 @@ export default {
     swapToFaceImage() {
       const img = this.$refs.faceImage;
       const dots = this.$refs.threeContainer;
-      const showImage = { opacity: 1 };
-      const hideImage = { opacity: 0 };
       const tl = gsap.timeline({ delay: IMAGE_SWAP_START });
-      tl.set(img, showImage).set(dots, hideImage);
-      IMAGE_FLICKER.forEach((gap, i) => {
-        const imageOn = i % 2 === 1;
-        tl.set(img, imageOn ? showImage : hideImage, `+=${gap}`)
-          .set(dots, imageOn ? hideImage : showImage, '<');
+      IMAGE_FLICKER.forEach((duration, i) => {
+        const on = i % 2 === 0;
+        tl.set(img, { opacity: on ? IMAGE_FLICKER_OPACITY : 0 })
+          .set(dots, { opacity: on ? 0 : 1 })
+          .to({}, { duration });
       });
+      const photoOff = tl.duration();
+      tl.call(() => this.shakeFace(), null, photoOff)
+        .set(img, { opacity: 0 }, photoOff)
+        .set(dots, { opacity: 1 }, photoOff)
+        .call(() => this.startRingLoading(VEHICLE_PHASES, null, () => this.startBikeSequence(),
+          { at: SONG_CUES.approach, after: this.bikeSequenceLength() }), null,
+          photoOff + FACE_SHAKE.out + FACE_SHAKE.back + FACE_HOLD)
+        .call(() => this.playMotorVideo(), null,
+          photoOff + FACE_SHAKE.out + FACE_SHAKE.back + FACE_HOLD + this.ringSwapLead());
       this._imageTL = tl;
     },
     initThree() {
       const scene = markRaw(new THREE.Scene());
-      const camera = markRaw(new THREE.PerspectiveCamera(75, this.width / this.height, 0.1, 1000));
+      const camera = markRaw(new THREE.PerspectiveCamera(CAMERA_FOV, this.width / this.height, 0.1, CAMERA_Z + WARP.distance + 1000));
       const renderer = markRaw(new THREE.WebGLRenderer({ antialias: true, alpha: true }));
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 3 : 2));
       const dotMap = IS_MOBILE ? markRaw(createDotTexture()) : null;
@@ -733,53 +963,12 @@ export default {
       this._orbit.visible = false;
       scene.add(this._orbit);
 
-      camera.position.z = 800;
+      camera.position.z = CAMERA_Z;
 
       this._scene = scene;
       this._camera = camera;
       this._renderer = renderer;
       this.applyViewport();
-    },
-    transitionToWorld(delay) {
-      this.later(() => {
-        this._glitchOut = true;
-        if (this.audio) {
-          const song = this.audio;
-          this._songFading = true;
-          gsap.killTweensOf(song);
-          gsap.to(song, { volume: 0, duration: SONG_FADE_OUT, ease: 'power1.out', onComplete: () => song.pause() });
-        }
-        playSound('transition').catch(err => console.warn('Transition sound could not play:', err));
-        this.tvTurnOff();
-      }, delay * 1000);
-    },
-    tvTurnOff() {
-      const screen = this.$refs.screen;
-      const flash = this.$refs.tvFlash;
-      const line = this.$refs.crtLine;
-      const lineHeight = 3;
-      gsap.set(line, { xPercent: -50, yPercent: -50, width: this.width * 1.06, height: lineHeight, opacity: 0, filter: 'blur(0.6px)' });
-      this._tvTL = gsap.timeline({ onComplete: () => this.$emit('intro-done', true) })
-        .to(flash, { opacity: 0.95, duration: TV_OFF.collapse, ease: 'power2.in' }, 0)
-        .to(screen, { scaleY: 0.006, scaleX: 1.06, duration: TV_OFF.collapse, ease: 'power3.in' }, 0)
-        .set(line, { opacity: 1 })
-        .set(screen, { opacity: 0 })
-        .to(line, { opacity: 0.75, duration: TV_OFF.hold / 2, ease: 'none', yoyo: true, repeat: 1 })
-        .to(line, {
-          width: 6,
-          height: 6,
-          borderRadius: '50%',
-          duration: TV_OFF.shrink,
-          ease: 'power3.in'
-        })
-        .to(line, {
-          scale: 1.6,
-          opacity: 0,
-          filter: 'blur(4px)',
-          backgroundColor: '#9fc4ff',
-          duration: TV_OFF.afterglow,
-          ease: 'power2.out'
-        });
     },
     animate() {
       const animateLoop = () => {
@@ -812,9 +1001,14 @@ export default {
         if (this._counting) this.updateLoading(dt);
         if (this._scanActive) this.applyScan(positions);
         if (this._orbit.visible) this.updateOrbit(time);
+        this.updateRides();
+        this.updateTravel(dt);
+        this.updatePlanet();
         this.points.geometry.attributes.position.needsUpdate = true;
         this.updateFringes();
+        if (this._wipShown) return;
         this._renderer.render(this._scene, this._camera);
+        if (this._travelRenderer) this._travelRenderer.render(this._travelScene, this._camera);
       };
 
       animateLoop();
@@ -869,6 +1063,7 @@ export default {
         ringFrac[i] = slot / RING_DOTS;
       }
       this._ringFrac = ringFrac;
+      this._ringTargets = markRaw(ring);
 
       this.later(() => {
         const voiceDone = this.speak('accessGranted');
@@ -891,9 +1086,7 @@ export default {
         }, PERSONALITY_DELAY * 1000));
       }, FIRST_VOICE_DELAY * 1000);
     },
-    scanInFace() {
-      const face = this.faceTargetPositions;
-      const allShapes = [face, ...(this._views || [])];
+    scanIn(face, allShapes) {
       let top = -Infinity;
       let bottom = Infinity;
       allShapes.forEach(shape => shape.forEach(p => {
@@ -904,8 +1097,8 @@ export default {
       bottom -= 10;
       this._scan = { targets: face, y: top };
 
-      const fov = THREE.MathUtils.degToRad(this._camera.fov);
-      const halfWidth = this._camera.position.z * Math.tan(fov / 2) * (this.width / this.height) * 1.02;
+      const fov = THREE.MathUtils.degToRad(CAMERA_FOV);
+      const halfWidth = CAMERA_Z * Math.tan(fov / 2) * (this.width / this.height) * 1.02;
       const order = face.map((p, i) => i).sort((a, b) => face[a].x - face[b].x);
       const lineX = new Float32Array(face.length);
       order.forEach((pointIndex, rank) => {
@@ -932,16 +1125,367 @@ export default {
         }
       });
     },
+    startBikeSequence() {
+      this.hideLoadingRing();
+      const bike = this._bikeViews;
+      if (this._loadFailed || !bike || !bike.length) return;
+      this.scanIn(bike[0], bike);
+      this.rotateThrough([...bike.slice(1), bike[0]]);
+      const rotationEnd = ROTATION_START + (bike.length - 1) * VIEW_INTERVAL;
+      this.later(() => this.startRingLoading(APPROACH_PHASES, null, () => this.startCountdown(),
+        { at: this.songLength() - PLANET.soundLead, after: this.countdownLength() }), (rotationEnd + BIKE_HOLD) * 1000);
+    },
+    digitTargets(digit) {
+      const visible = this.height - 2 * this.offsetY;
+      const h = Math.round(visible * COUNTDOWN.height);
+      const pad = COUNTDOWN.stroke * 2;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(h * 0.9) + pad * 2;
+      canvas.height = h + pad * 2;
+      const ctx = canvas.getContext('2d');
+      ctx.translate(pad + (canvas.width - pad * 2 - h) / 2, pad);
+      ctx.scale(h, h);
+      ctx.lineWidth = COUNTDOWN.stroke / h;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#fff';
+      ctx.beginPath();
+      DIGIT_PATHS[digit](ctx);
+      ctx.stroke();
+      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const pxPerUnit = (this.height / 2) / (CAMERA_Z * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV) / 2));
+      const spots = [];
+      for (let y = 0; y < canvas.height; y++) {
+        for (let x = 0; x < canvas.width; x++) {
+          if (data[(y * canvas.width + x) * 4 + 3] > 127) {
+            spots.push({ x: (x + 0.5 - canvas.width / 2) / pxPerUnit, y: -(y + 0.5 - canvas.height / 2) / pxPerUnit, z: 0 });
+          }
+        }
+      }
+      for (let i = spots.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [spots[i], spots[j]] = [spots[j], spots[i]];
+      }
+      return Array.from({ length: POINT_COUNT }, (_, i) => spots[i % spots.length]);
+    },
+    startCountdown() {
+      this.hideLoadingRing();
+      const pxPerUnit = (this.height / 2) / (CAMERA_Z * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV) / 2));
+      const white = new Float32Array(POINT_COUNT).fill(1);
+      const step = COUNTDOWN.morph + COUNTDOWN.hold;
+      COUNTDOWN.digits.forEach((digit, i) => {
+        this.later(() => {
+          this.morphPoints(this.digitTargets(digit), white, COUNTDOWN.morph, 'power3.inOut');
+          if (i === 0) gsap.to(this.points.material, { size: COUNTDOWN.dotPx / pxPerUnit, duration: COUNTDOWN.morph, ease: 'power3.inOut' });
+        }, (LINE_FORM_START + i * step) * 1000);
+      });
+      this.later(() => this.hitPlanet(), this.countdownLength() * 1000);
+    },
+    addWorldExtras(extras) {
+      if (!extras.length) return;
+      const pos = this.points.geometry.attributes.position.array;
+      const start = new Float32Array(extras.length * 3);
+      for (let i = 0; i < extras.length; i++) {
+        const from = Math.floor(Math.random() * POINT_COUNT) * 3;
+        start[i * 3] = pos[from];
+        start[i * 3 + 1] = pos[from + 1];
+        start[i * 3 + 2] = pos[from + 2];
+      }
+      const geometry = new THREE.BufferGeometry();
+      const attr = new THREE.Float32BufferAttribute(Float32Array.from(start), 3);
+      geometry.setAttribute('position', attr);
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(extras.length * 3).fill(1), 3));
+      const extra = markRaw(new THREE.Points(geometry, this.points.material));
+      extra.renderOrder = 1;
+      this._scene.add(extra);
+      this._worldExtras = extra;
+      const state = { t: 0 };
+      this._extrasTween = gsap.to(state, {
+        t: 1,
+        duration: WORLD_HANDOFF.morph,
+        ease: 'power3.inOut',
+        onUpdate: () => {
+          const out = attr.array;
+          for (let i = 0; i < extras.length; i++) {
+            const k = i * 3;
+            out[k] = start[k] + (extras[i].x - start[k]) * state.t;
+            out[k + 1] = start[k + 1] + (extras[i].y - start[k + 1]) * state.t;
+            out[k + 2] = start[k + 2] * (1 - state.t);
+          }
+          attr.needsUpdate = true;
+        }
+      });
+    },
+    morphToWorld() {
+      const visibleH = this.height - 2 * this.offsetY;
+      const { island, sea } = worldScreenPoints(this.width, visibleH);
+      const pxPerUnit = (this.height / 2) / (CAMERA_Z * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV) / 2));
+      for (let i = sea.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [sea[i], sea[j]] = [sea[j], sea[i]];
+      }
+      const toWorld = p => ({ x: (p.x - this.width / 2) / pxPerUnit, y: -(p.y - visibleH / 2) / pxPerUnit, z: 0 });
+      const spots = [...island, ...sea].map(toWorld);
+      const targets = Array.from({ length: POINT_COUNT }, (_, i) => spots[i % spots.length]);
+      const white = new Float32Array(POINT_COUNT).fill(1);
+      this.morphPoints(targets, white, WORLD_HANDOFF.morph, 'power3.inOut');
+      gsap.to(this.points.material, { size: WORLD_HANDOFF.dotPx / pxPerUnit, duration: WORLD_HANDOFF.morph, ease: 'power3.inOut' });
+      this.addWorldExtras(spots.slice(POINT_COUNT));
+      if (this._travel) gsap.to(this._travel.material, { opacity: 0, duration: WORLD_HANDOFF.morph, ease: 'power1.in' });
+      this.later(() => this.$emit('show-world'), WORLD_HANDOFF.morph * 1000);
+    },
+    songLength() {
+      const song = this._song;
+      return song && Number.isFinite(song.duration) && song.duration > 0 ? song.duration : SONG_LENGTH;
+    },
+    countdownLength() {
+      return LINE_FORM_START + COUNTDOWN.digits.length * (COUNTDOWN.morph + COUNTDOWN.hold);
+    },
+    planetCenter() {
+      const visibleH = this.height - 2 * this.offsetY;
+      return { x: this.width / 2, y: this.offsetY + visibleH * PLANET.top };
+    },
+    startPlanet() {
+      const planet = this.$refs.planet;
+      const now = this.songTime();
+      this._planet = {
+        start: now === null ? null : now,
+        end: this.songLength(),
+        startedAt: performance.now(),
+        hitting: false
+      };
+      const { x, y } = this.planetCenter();
+      gsap.set(planet, {
+        left: x, top: y, width: PLANET.basePx, height: PLANET.basePx,
+        xPercent: -50, yPercent: -50, scale: PLANET.startPx / PLANET.basePx, opacity: 0
+      });
+      gsap.to(planet, { opacity: 1, duration: PLANET.fadeIn, ease: 'power1.out' });
+    },
+    updatePlanet() {
+      const state = this._planet;
+      if (!state || state.hitting) return;
+      const now = this.songTime();
+      let p;
+      if (now !== null && state.start !== null) {
+        p = (now - state.start) / (state.end - state.start);
+      } else {
+        const total = (state.end - (state.start || 0)) || 1;
+        p = (performance.now() - state.startedAt) / 1000 / total;
+      }
+      p = Math.min(1, Math.max(0, p));
+      const endPx = Math.min(this.width, this.height) * PLANET.endFrac;
+      const size = PLANET.startPx / (1 - p * (1 - PLANET.startPx / endPx));
+      const { x, y } = this.planetCenter();
+      gsap.set(this.$refs.planet, { left: x, top: y, scale: size / PLANET.basePx });
+    },
+    hitPlanet() {
+      const planet = this.$refs.planet;
+      const played = playSound('transition');
+      if (played) played.catch(err => console.warn('Planet sound could not play:', err));
+      if (this._planet) this._planet.hitting = true;
+      const { x, y } = this.planetCenter();
+      const cover = 2 * Math.hypot(Math.max(x, this.width - x), Math.max(y, this.height - y)) * 1.1;
+      const tl = gsap.timeline({ onComplete: () => this.showWorkInProgress() });
+      tl.to(planet, { scale: cover / PLANET.basePx, opacity: 1, duration: PLANET.hit, ease: 'expo.in' }, 0);
+      if (this._travelState) {
+        this._travelState.boost = 1;
+        tl.to(this._travelState, { boost: PLANET.hitSpeed, duration: PLANET.hit, ease: 'expo.in' }, 0);
+      }
+      this._wipTL = tl;
+    },
+    showWorkInProgress() {
+      gsap.set(this.$refs.wip, { opacity: 1 });
+      const text = this.$refs.wipText;
+      const tl = gsap.timeline({ delay: WIP_TEXT.delay }).set(text, { opacity: 0 }, 0);
+      WIP_TEXT.flicker.forEach((duration, i) => {
+        tl.set(text, { opacity: i % 2 === 0 ? 1 : 0 }).to({}, { duration });
+      });
+      tl.set(text, { opacity: 1 });
+      gsap.set(text, { opacity: 0 });
+      this._wipTextTL = tl;
+      this.onWhite = true;
+      this._wipShown = true;
+      gsap.set([this.$refs.threeContainer, this.$refs.travelContainer, this.$refs.planet], { opacity: 0 });
+    },
+    startTravel() {
+      if (this._travel) return;
+      const camera = this._camera;
+      const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV / 2));
+      const aspect = this.width / this.height;
+      const positions = new Float32Array(TRAVEL.dots * 3);
+      for (let i = 0; i < TRAVEL.dots; i++) {
+        const z = TRAVEL.near - Math.random() * TRAVEL.depth;
+        const halfH = (camera.position.z - z) * tanHalfFov * 1.05;
+        positions[i * 3] = (Math.random() * 2 - 1) * halfH * aspect;
+        positions[i * 3 + 1] = (Math.random() * 2 - 1) * halfH;
+        positions[i * 3 + 2] = z;
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(TRAVEL.dots * 3).fill(1), 3));
+      this._travelAge = new Float32Array(TRAVEL.dots).fill(TRAVEL.fadeIn);
+      const material = new THREE.PointsMaterial({
+        size: FACE_DOT_SIZE,
+        vertexColors: true,
+        transparent: true,
+        opacity: TRAVEL.opacity,
+        depthWrite: false,
+        ...(this._dotMap && { map: this._dotMap })
+      });
+      const field = markRaw(new THREE.Points(geometry, material));
+      const scene = markRaw(new THREE.Scene());
+      scene.add(field);
+      const renderer = markRaw(new THREE.WebGLRenderer({ antialias: true, alpha: true }));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 3 : 2));
+      renderer.setSize(this.width, this.height);
+      renderer.setClearColor(0x000000, 0);
+      this.$refs.travelContainer.appendChild(renderer.domElement);
+      this._travelScene = scene;
+      this._travelRenderer = renderer;
+      this._travel = field;
+      this._travelState = { warp: -WARP.distance, travelled: 0, boost: 1 };
+      this.startPlanet();
+      field.position.z = this._travelState.warp;
+      gsap.to(this._travelState, { warp: 0, duration: WARP.duration, ease: 'expo.out' });
+    },
+    updateTravel(dt) {
+      if (!this._travel) return;
+      const state = this._travelState;
+      state.travelled += TRAVEL.speed * (state.boost || 1) * dt;
+      const offset = state.warp + state.travelled;
+      this._travel.position.z = offset;
+      this._travel.position.x = this.points.position.x;
+      if (state.warp < -1) return;
+      const camZ = this._camera.position.z;
+      const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV / 2)) * 1.05;
+      const aspect = this.width / this.height;
+      const posAttr = this._travel.geometry.attributes.position;
+      const colAttr = this._travel.geometry.attributes.color;
+      const pos = posAttr.array;
+      const col = colAttr.array;
+      const age = this._travelAge;
+      let moved = false;
+      let faded = false;
+      for (let i = 0; i < TRAVEL.dots; i++) {
+        const k = i * 3;
+        const distance = camZ - (pos[k + 2] + offset);
+        const halfH = distance * tanHalfFov;
+        const gone = distance < TRAVEL.minDistance || Math.abs(pos[k]) > halfH * aspect || Math.abs(pos[k + 1]) > halfH;
+        if (gone) {
+          const d = TRAVEL.minDistance + Math.random() * (TRAVEL.depth - TRAVEL.minDistance);
+          const h = d * tanHalfFov;
+          pos[k] = (Math.random() * 2 - 1) * h * aspect;
+          pos[k + 1] = (Math.random() * 2 - 1) * h;
+          pos[k + 2] = camZ - d - offset;
+          age[i] = 0;
+          moved = true;
+        }
+        if (age[i] < TRAVEL.fadeIn) {
+          age[i] = Math.min(TRAVEL.fadeIn, age[i] + dt);
+          const v = age[i] / TRAVEL.fadeIn;
+          col[k] = v;
+          col[k + 1] = v;
+          col[k + 2] = v;
+          faded = true;
+        }
+      }
+      if (moved) posAttr.needsUpdate = true;
+      if (faded) colAttr.needsUpdate = true;
+    },
+    startRingLoading(phases, finalTitle, onDone, cue = null) {
+      this._scanActive = false;
+      this._phases = phases;
+      this._loadingCue = cue;
+      this._loadingStart = null;
+      this._finalTitle = finalTitle;
+      this._onLoadingDone = onDone;
+      this._finalRender = false;
+      this._phaseElapsed = 0;
+      this._stepWait = 0;
+      this._shownProgress = 0;
+      this.displayPercent = 0;
+      this.loadingPhase = phases[0].title;
+
+      gsap.killTweensOf(this.points.material, 'size');
+      gsap.killTweensOf(this.$refs.counter);
+      gsap.set(this.$refs.counter, { opacity: 0 });
+      gsap.killTweensOf(this._orbit.material);
+      this._orbit.material.opacity = 0;
+      const dots = this.$refs.threeContainer;
+      const tl = gsap.timeline();
+      RING_SWAP.flicker.forEach((duration, i) => {
+        tl.set(dots, { opacity: i % 2 === 0 ? 0 : 1 }).to({}, { duration });
+      });
+      tl.set(dots, { opacity: 0 })
+        .to({}, { duration: RING_SWAP.gap })
+        .call(() => this.placeRing())
+        .to(dots, { opacity: 1, duration: RING_SWAP.appear, ease: 'power1.out' })
+        .to(this.$refs.counter, { opacity: 1, duration: 0.15, ease: 'power1.out' }, '<')
+        .to(this._orbit.material, { opacity: 1, duration: 0.6, ease: 'power1.out' }, '<')
+        .call(() => { this._counting = true; }, null, '<');
+      if (phases === APPROACH_PHASES) {
+        tl.call(() => this.startTravel(), null, Math.max(0, this.ringSwapLead() - TRAVEL.early));
+      }
+      if (this._ringSwapTL) this._ringSwapTL.kill();
+      this._ringSwapTL = tl;
+    },
+    placeRing() {
+      if (this._morphTween) this._morphTween.kill();
+      if (this._dimTween) this._dimTween.kill();
+      this._dimState = { level: RING_DIM };
+      const pos = this.points.geometry.attributes.position;
+      const targets = this._ringTargets;
+      for (let i = 0; i < targets.length; i++) {
+        pos.array[i * 3] = targets[i].x;
+        pos.array[i * 3 + 1] = targets[i].y;
+        pos.array[i * 3 + 2] = targets[i].z;
+      }
+      pos.needsUpdate = true;
+      this.fillRing(0);
+      this.points.material.size = this._ringDotSize;
+      this._orbit.visible = true;
+    },
+    shakeFace() {
+      const count = this.faceTargetPositions.length;
+      const data = new Float32Array(count * 7);
+      for (let i = 0; i < count; i++) {
+        const d = i * 7;
+        const angle = Math.random() * Math.PI * 2;
+        const burst = Math.random() * FACE_SHAKE.burst;
+        data[d] = randomIn(FACE_SHAKE.swingSpeed);
+        data[d + 1] = randomIn(FACE_SHAKE.swingSpeed);
+        data[d + 2] = Math.random() * Math.PI * 2;
+        data[d + 3] = Math.random() * Math.PI * 2;
+        data[d + 4] = 0.3 + Math.random() * 0.7;
+        data[d + 5] = Math.cos(angle) * burst;
+        data[d + 6] = Math.sin(angle) * burst;
+      }
+      this._shake = { amount: 0, data, start: performance.now() };
+      if (this._shakeTween) this._shakeTween.kill();
+      this._shakeTween = gsap.timeline({ onComplete: () => { this._shake = null; } })
+        .to(this._shake, { amount: 1, duration: FACE_SHAKE.out, ease: 'power2.out' })
+        .to(this._shake, { amount: 0, duration: FACE_SHAKE.back, ease: 'sine.out' });
+    },
     applyScan(pos) {
       const { targets, y } = this._scan;
       const lineX = this._lineX;
       const count = Math.min(targets.length, pos.length / 3);
+      const shake = this._shake ? this._shake.amount : 0;
+      const data = this._shake && this._shake.data;
+      const time = this._shake ? (performance.now() - this._shake.start) / 1000 : 0;
       for (let i = 0; i < count; i++) {
         const index = i * 3;
         const t = targets[i];
         if (t.y >= y) {
-          pos[index] = t.x;
-          pos[index + 1] = t.y;
+          let ox = 0;
+          let oy = 0;
+          if (shake) {
+            const d = i * 7;
+            ox = (data[d + 5] + Math.sin(time * data[d] + data[d + 2]) * data[d + 4] * FACE_SHAKE.distance) * shake;
+            oy = (data[d + 6] + Math.sin(time * data[d + 1] + data[d + 3]) * data[d + 4] * FACE_SHAKE.distance) * shake;
+          }
+          pos[index] = t.x + ox;
+          pos[index + 1] = t.y + oy;
           pos[index + 2] = t.z;
         } else {
           pos[index] = lineX[i];
@@ -950,9 +1494,7 @@ export default {
         }
       }
     },
-    rotateHead() {
-      if (!this._views) return;
-      const steps = [...this._views, this.faceTargetPositions];
+    rotateThrough(steps) {
       steps.forEach((targets, i) => {
         this.later(() => {
           if (this._scan) this._scan.targets = targets;
@@ -1005,6 +1547,11 @@ export default {
 
   },
   watch: {
+    worldReady(ready) {
+      if (!ready) return;
+      this._handedOff = true;
+      gsap.to(this.$el, { opacity: 0, duration: WORLD_HANDOFF.fade, ease: 'power1.out', onComplete: () => this.$emit('intro-done') });
+    },
     '$route'() {
       this.applyViewport();
     },
@@ -1019,18 +1566,34 @@ export default {
     if (this._paused) gsap.globalTimeline.resume();
     if (this._morphTween) this._morphTween.kill();
     if (this._imageTL) this._imageTL.kill();
+    if (this._ringSwapTL) this._ringSwapTL.kill();
+    if (this._wipTL) this._wipTL.kill();
+    if (this._wipTextTL) this._wipTextTL.kill();
+    if (this._camera) gsap.killTweensOf([this._camera, this._camera.position]);
+    if (this._shakeTween) this._shakeTween.kill();
     if (this._scanTween) this._scanTween.kill();
     if (this._finalTween) this._finalTween.kill();
-    if (this._tvTL) this._tvTL.kill();
     if (this._dimTween) this._dimTween.kill();
     if (this._orbit) gsap.killTweensOf(this._orbit.material);
     if (this._photoUrl) URL.revokeObjectURL(this._photoUrl);
     if (this._resampledPhotoUrl) URL.revokeObjectURL(this._resampledPhotoUrl);
+    if (this._clipTLs) this._clipTLs.forEach(tl => tl.kill());
+    this.clipVideos().forEach(video => video.pause());
+    if (this._videoUrl) URL.revokeObjectURL(this._videoUrl);
+    (this._clipBlobUrls || []).forEach(url => URL.revokeObjectURL(url));
+    if (this._extrasTween) this._extrasTween.kill();
+    if (this._travel) {
+      gsap.killTweensOf([this._travelState, this._travel.material]);
+      this._travel.geometry.dispose();
+      this._travel.material.dispose();
+    }
+    if (this._travelRenderer) this._travelRenderer.dispose();
+    if (this._worldExtras) this._worldExtras.geometry.dispose();
     if (this._dotMap) this._dotMap.dispose();
     if (this._renderer) {
       this._renderer.dispose();
     }
-    if (this.audio && !this._songFading) {
+    if (this.audio && !this._handedOff) {
       gsap.killTweensOf(this.audio);
       this.audio.pause();
     }
@@ -1064,32 +1627,6 @@ export default {
   transform-origin: 50% 50%;
 }
 
-.tv-flash {
-  position: fixed;
-  inset: 0;
-  z-index: 102;
-  background: radial-gradient(ellipse at center, #ffffff 0%, #e8f1ff 55%, #b9d2ff 100%);
-  opacity: 0;
-  pointer-events: none;
-}
-
-.crt-line {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  z-index: 103;
-  background: #fff;
-  border-radius: 2px;
-  opacity: 0;
-  pointer-events: none;
-  box-shadow:
-    0 -1px 1px rgba(255, 40, 80, 0.8),
-    0 1px 1px rgba(0, 220, 255, 0.8),
-    0 0 6px 1px rgba(255, 255, 255, 0.9),
-    0 0 18px 4px rgba(140, 180, 255, 0.75),
-    0 0 50px 14px rgba(80, 120, 255, 0.35);
-}
-
 .loading-counter {
   position: absolute;
   inset: 0;
@@ -1103,17 +1640,14 @@ export default {
   font-family: 'Fira Sans', sans-serif;
 }
 
-.loading-counter.percent-inside .phase-title {
+
+.phase-title {
   position: absolute;
   top: calc(50% + var(--title-offset));
   left: 0;
   right: 0;
   margin: 0;
   text-align: center;
-}
-
-.phase-title {
-  margin-bottom: 8px;
   font-size: 12px;
   letter-spacing: 0.15em;
   text-transform: uppercase;
@@ -1134,6 +1668,26 @@ export default {
   font-size: 16px;
   letter-spacing: 0.15em;
   font-variant-numeric: tabular-nums;
+}
+
+.motor-video {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.motor-flash {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .face-image {
@@ -1183,6 +1737,45 @@ export default {
   background-size: 256px 256px;
   background-blend-mode: multiply;
   mix-blend-mode: screen;
+}
+
+.planet {
+  position: absolute;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 12px 2px rgba(255, 255, 255, 0.55), 0 0 40px 10px rgba(200, 220, 255, 0.18);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.wip-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.wip-text {
+  margin: 0;
+  color: #000;
+  font-family: 'Fira Sans', sans-serif;
+  font-size: 24px;
+  font-weight: bold;
+  text-transform: uppercase;
+}
+
+.introSequence.on-white .vhs-noise {
+  mix-blend-mode: multiply;
+  opacity: 0.18;
+}
+
+.introSequence.on-white .vhs-glitch-bar {
+  mix-blend-mode: multiply;
 }
 
 .fringe {

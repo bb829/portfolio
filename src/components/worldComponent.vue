@@ -25,6 +25,9 @@ const ISLAND_RADIUS = 22;
 const ISLAND_SIZE = 70;
 const SEED = 1337;
 
+const CAMERA_START = { alpha: -Math.PI / 3, beta: 1.05, radius: 60, target: new Vector3(0, 2, 0), fov: 0.8 };
+const SEA = { size: 180, subdivisions: 110 };
+
 const BACKGROUND = new Color3(0, 0, 0);
 const INK = new Color3(1, 1, 1);
 const POINT_SIZE = 2.5;
@@ -86,6 +89,48 @@ function heightAt(x, z) {
     return Math.max(h, -5.5);
 }
 
+function seaHeight(x, z, t) {
+    return Math.sin(x * 0.12 + t * 0.9) * 0.25 +
+        Math.sin(z * 0.17 - t * 0.7) * 0.2 +
+        Math.sin((x + z) * 0.05 + t * 0.4) * 0.3;
+}
+
+export function worldScreenPoints(width, height) {
+    const { alpha, beta, radius, target, fov } = CAMERA_START;
+    const eye = new Vector3(
+        target.x + radius * Math.cos(alpha) * Math.sin(beta),
+        target.y + radius * Math.cos(beta),
+        target.z + radius * Math.sin(alpha) * Math.sin(beta)
+    );
+    const transform = Matrix.LookAtLH(eye, target, Vector3.Up())
+        .multiply(Matrix.PerspectiveFovLH(fov, width / height, 1, 10000));
+    const viewport = { x: 0, y: 0, width, height };
+    const project = (x, y, z, out) => {
+        const p = Vector3.Project(new Vector3(x, y, z), Matrix.Identity(), transform, viewport);
+        if (p.z > 0 && p.z < 1 && p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height) out.push({ x: p.x, y: p.y });
+    };
+    const island = [];
+    const step = ISLAND_SIZE / 64;
+    for (let i = 0; i <= 64; i++) {
+        for (let j = 0; j <= 64; j++) {
+            const x = -ISLAND_SIZE / 2 + i * step;
+            const z = -ISLAND_SIZE / 2 + j * step;
+            project(x, heightAt(x, z), z, island);
+        }
+    }
+    const sea = [];
+    const t = performance.now() * 0.001;
+    const seaStep = SEA.size / SEA.subdivisions;
+    for (let i = 0; i <= SEA.subdivisions; i++) {
+        for (let j = 0; j <= SEA.subdivisions; j++) {
+            const x = -SEA.size / 2 + i * seaStep;
+            const z = -SEA.size / 2 + j * seaStep;
+            project(x, seaHeight(x, z, t), z, sea);
+        }
+    }
+    return { island, sea };
+}
+
 function unlitMaterial(name, scene, color, { wireframe = false, points = false, alpha = 1 } = {}) {
     const mat = new StandardMaterial(name, scene);
     mat.disableLighting = true;
@@ -141,7 +186,7 @@ function createIsland(scene, mats) {
 }
 
 function createSea(scene, mats) {
-    const sea = CreateGround('sea', { width: 180, height: 180, subdivisions: 110, updatable: true }, scene);
+    const sea = CreateGround('sea', { width: SEA.size, height: SEA.size, subdivisions: SEA.subdivisions, updatable: true }, scene);
     sea.material = mats.sea;
     sea.alwaysSelectAsActiveMesh = true;
     const positions = sea.getVerticesData(VertexBuffer.PositionKind);
@@ -151,10 +196,7 @@ function createSea(scene, mats) {
         for (let i = 0; i < positions.length; i += 3) {
             const x = base[i];
             const z = base[i + 2];
-            positions[i + 1] =
-                Math.sin(x * 0.12 + t * 0.9) * 0.25 +
-                Math.sin(z * 0.17 - t * 0.7) * 0.2 +
-                Math.sin((x + z) * 0.05 + t * 0.4) * 0.3;
+            positions[i + 1] = seaHeight(x, z, t);
         }
         sea.updateVerticesData(VertexBuffer.PositionKind, positions, false, false);
     };
@@ -274,7 +316,8 @@ function createScene(engine, canvas) {
     scene.fogDensity = 0.012;
     scene.fogColor = BACKGROUND;
 
-    const camera = new ArcRotateCamera('camera', -Math.PI / 3, 1.05, 60, new Vector3(0, 2, 0), scene);
+    const camera = new ArcRotateCamera('camera', CAMERA_START.alpha, CAMERA_START.beta, CAMERA_START.radius, CAMERA_START.target.clone(), scene);
+    camera.fov = CAMERA_START.fov;
     camera.lowerRadiusLimit = 22;
     camera.upperRadiusLimit = 120;
     camera.upperBetaLimit = Math.PI / 2.15;
@@ -304,7 +347,11 @@ function createScene(engine, canvas) {
 
 export default {
     name: 'worldComponent',
-    setup() {
+    props: {
+        handoff: Boolean
+    },
+    emits: ['ready'],
+    setup(props, { emit }) {
         const canvas = ref(null);
         let engine = null;
         let fadeTween = null;
@@ -316,7 +363,14 @@ export default {
             engine.runRenderLoop(() => scene.render());
             window.addEventListener('resize', onResize);
             scene.executeWhenReady(() => {
-                if (engine) fadeTween = fadeIn(canvas.value);
+                if (!engine) return;
+                if (props.handoff) {
+                    canvas.value.style.opacity = '1';
+                    canvas.value.style.filter = 'none';
+                } else {
+                    fadeTween = fadeIn(canvas.value);
+                }
+                emit('ready');
             });
         });
 

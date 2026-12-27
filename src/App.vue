@@ -5,36 +5,35 @@
 
 <template>
   <loginForm v-if="!isLoggedIn" @login-status="handleLoginStatus" msg="Enter passcode" />
-  <introSequence v-if="isLoggedIn && !isIntroDone" @intro-done="onIntroDone"></introSequence>
-  <workInProgress v-if="isIntroDone" />
+  <worldComponent v-if="showWorld" handoff @ready="worldReady = true" />
+  <introSequence v-if="isLoggedIn && !introDone" :world-ready="worldReady"
+    @show-world="showWorld = true" @intro-done="introDone = true" />
 </template>
 
 <script>
 import { ref } from 'vue';
 import loginForm from './components/loginForm.vue'
 import introSequence from './components/introSequence.vue'
-import workInProgress from './components/workInProgress.vue'
+import worldComponent from './components/worldComponent.vue'
 
 export default {
   name: 'App',
   components: {
     loginForm,
     introSequence,
-    workInProgress
+    worldComponent
   },
   setup() {
     const isLoggedIn = ref(false);
-    const isIntroDone = ref(false);
+    const showWorld = ref(false);
+    const worldReady = ref(false);
+    const introDone = ref(false);
 
     const handleLoginStatus = (status) => {
       isLoggedIn.value = status;
     };
 
-    const onIntroDone = (status) => {
-      isIntroDone.value = status;
-    }
-
-    return { isLoggedIn, isIntroDone, handleLoginStatus, onIntroDone };
+    return { isLoggedIn, showWorld, worldReady, introDone, handleLoginStatus };
   }
 }
 </script>

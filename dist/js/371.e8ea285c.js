@@ -1,0 +1,2 @@
+"use strict";(self["webpackChunkportfolio"]=self["webpackChunkportfolio"]||[]).push([[371],{6371:function(e,r,a){a.r(r),a.d(r,{passPixelShader:function(){return s}});var n=a(2397);const o="passPixelShader",t="varying vec2 vUV;uniform sampler2D textureSampler;\n#define CUSTOM_FRAGMENT_DEFINITIONS\nvoid main(void) \n{gl_FragColor=texture2D(textureSampler,vUV);}";n.l.ShadersStore[o]||(n.l.ShadersStore[o]=t);const s={name:o,shader:t}}}]);
+//# sourceMappingURL=371.e8ea285c.js.map

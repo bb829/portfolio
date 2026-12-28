@@ -79,12 +79,33 @@ function createDotTexture() {
   return new THREE.CanvasTexture(canvas);
 }
 
+function verticalRange(shape) {
+  const ys = shape.map(p => p.y).sort((a, b) => a - b);
+  const at = f => ys[Math.min(ys.length - 1, Math.floor(ys.length * f))];
+  return { low: at(GROUND_PERCENTILE), high: at(1 - GROUND_PERCENTILE) };
+}
+
+function alignGround(shapes) {
+  const ref = verticalRange(shapes[0]);
+  shapes.slice(1).forEach(shape => {
+    const { low, high } = verticalRange(shape);
+    const scale = (ref.high - ref.low) / (high - low);
+    shape.forEach(p => {
+      p.x *= scale;
+      p.y = ref.low + (p.y - low) * scale;
+      p.z *= scale;
+    });
+  });
+}
+
 function subsample(arr, n) {
   if (!arr || arr.length <= n) return arr;
   const out = new Array(n);
   for (let i = 0; i < n; i++) out[i] = arr[Math.floor(i * arr.length / n)];
   return markRaw(out);
 }
+
+const GROUND_PERCENTILE = 0.01;
 
 const ASSETS = {
   face: { url: '/json/face_point_cloud_mesh.json', weight: 1307 },
@@ -143,6 +164,14 @@ const RIDE_URLS = [ride1Url, ride2Url, ride3Url, ride4Url, ride5Url];
 const SONG_BEAT = { first: 20.005, beat: 0.4, beatsPerBar: 4 };
 const RIDE_BARS = { firstBar: 2, everyBars: 2, length: 1 };
 const RIDE_PINNED = { 3: 33.0 };
+const VEHICLE_ORDER = [
+  { set: 'ride', index: 0 },
+  { set: 'ride', index: 1 },
+  { set: 'ride', index: 4 },
+  { set: 'ride', index: 3 },
+  { set: 'motor' },
+  { set: 'ride', index: 2 }
+];
 const MOTOR_VIDEO = { length: 2, flashIn: [0.05, 0.05, 0.05, 0.05], flickerOut: [0.07, 0.05, 0.07, 0.05] };
 const RING_SWAP = { flicker: [0.07, 0.05, 0.07, 0.05], gap: 0.15, appear: 0.35 };
 const COUNTDOWN = { digits: [3, 2, 1], height: 0.32, stroke: 3, dotPx: 1.5, morph: 0.6, hold: 1 };
@@ -332,6 +361,7 @@ export default {
         this._views = viewBufs.map(buf => subsample(parseViewPoints(buf), POINT_COUNT));
         this._faceFit = this.fitShapes([this.faceTargetPositions, ...this._views]);
         this._bikeViews = bikeBufs.map(buf => subsample(parseViewPoints(buf), POINT_COUNT));
+        alignGround(this._bikeViews);
         this.fitShapes(this._bikeViews);
         this._photoUrl = URL.createObjectURL(new Blob([photoBuf], { type: 'image/jpeg' }));
         this.$refs.faceImage.src = this._photoUrl;
@@ -587,11 +617,22 @@ export default {
       const sets = this._clipEls || { me: [], ride: [] };
       return [this.$refs.motorVideo, ...sets.me, ...sets.ride].filter(Boolean);
     },
-    playMotorVideo() {
-      if (!this._videoUrl) return;
-      this.playClip(this.$refs.motorVideo, '#fff', 2);
+    startVehicleClips() {
+      this.playVehicleSlot(0);
       this._ridesArmed = true;
       this._nextRide = 0;
+    },
+    playVehicleSlot(slot) {
+      const entry = VEHICLE_ORDER[slot];
+      if (!entry) return;
+      const flash = slot === 0 ? '#fff' : '#000';
+      if (entry.set === 'motor') {
+        if (this._videoUrl) this.playClip(this.$refs.motorVideo, flash, MOTOR_VIDEO.length);
+        return;
+      }
+      const video = this._clipEls && this._clipEls.ride[entry.index];
+      const bar = SONG_BEAT.beat * SONG_BEAT.beatsPerBar * RIDE_BARS.length;
+      if (video && video.src && video.readyState >= 2) this.playClip(video, flash, bar, bar);
     },
     playClip(video, flashColor, fallbackLength, showFor = null) {
       const flash = this.$refs.motorFlash;
@@ -629,7 +670,7 @@ export default {
     },
     rideCues() {
       const bar = SONG_BEAT.beat * SONG_BEAT.beatsPerBar;
-      return RIDE_URLS.map((url, i) => (i in RIDE_PINNED
+      return VEHICLE_ORDER.slice(1).map((entry, i) => (i in RIDE_PINNED
         ? RIDE_PINNED[i]
         : SONG_BEAT.first + bar * (RIDE_BARS.firstBar + i * RIDE_BARS.everyBars)));
     },
@@ -653,8 +694,13 @@ export default {
       this.playDueClip('me', this._meCueTimes, '_nextMe', INTRO_BEAT.beat * ME_BEATS.show);
       if (!this._ridesArmed) return;
       if (!this._rideCueTimes) this._rideCueTimes = this.rideCues();
-      const bar = SONG_BEAT.beat * SONG_BEAT.beatsPerBar;
-      this.playDueClip('ride', this._rideCueTimes, '_nextRide', bar * RIDE_BARS.length);
+      const cues = this._rideCueTimes;
+      if (this._nextRide >= cues.length) return;
+      const now = this.songTime();
+      if (now === null || now < cues[this._nextRide]) return;
+      const late = now - cues[this._nextRide] > CLIP_LATE;
+      this._nextRide++;
+      if (!late) this.playVehicleSlot(this._nextRide);
     },
     initVhs() {
       const size = 256;
@@ -857,7 +903,7 @@ export default {
         .call(() => this.startRingLoading(VEHICLE_PHASES, null, () => this.startBikeSequence(),
           { at: SONG_CUES.approach, after: this.bikeSequenceLength() }), null,
           photoOff + FACE_SHAKE.out + FACE_SHAKE.back + FACE_HOLD)
-        .call(() => this.playMotorVideo(), null,
+        .call(() => this.startVehicleClips(), null,
           photoOff + FACE_SHAKE.out + FACE_SHAKE.back + FACE_HOLD + this.ringSwapLead());
       this._imageTL = tl;
     },

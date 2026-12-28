@@ -116,7 +116,6 @@ function subsample(arr, n) {
 
 const GROUND_PERCENTILE = 0.01;
 const MOTION_STRIDE = 7;
-const KEYBOARD_MIN_PX = 120;
 
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
@@ -211,7 +210,7 @@ const STEP_SIZE = [0.005, 0.03];
 const BIG_STEP = { chance: 0.12, size: [0.05, 0.08] };
 const STEP_WAIT = [0.05, 0.24];
 const STALL = { chance: 0.12, wait: [0.4, 0.9] };
-const FIRST_VOICE_DELAY = 0;
+const FIRST_VOICE_DELAY = 0.2;
 const PERSONALITY_DELAY = 0.5;
 const SONG_DELAY = 1;
 const randomIn = ([min, max]) => min + Math.random() * (max - min);
@@ -352,6 +351,8 @@ export default {
       this.handleResize();
       this.prepareRing();
       this.prepareEntrance();
+      // The voice-over sets the timing of the whole intro, so it must not wait for the fly-in.
+      this.loadingRing();
       // Let the resized canvas draw at the start position before the clock starts.
       await nextFrame();
       await nextFrame();
@@ -360,7 +361,6 @@ export default {
       await this._entrance;
       if (this._unmounted) return;
       this.scheduleGlitch();
-      this.loadingRing();
     });
     this.loadAssets();
     this.loadClips('me', ME_URLS);
@@ -859,11 +859,7 @@ export default {
       };
       const bump = () => {
         if (quiet) this.cancelTimer(quiet);
-        quiet = this.later(() => {
-          // iOS can report the closed keyboard late; keep waiting (up to the cap) until it is gone.
-          if (window.innerHeight - vv.height * vv.scale > KEYBOARD_MIN_PX) bump();
-          else finish();
-        }, VIEWPORT_SETTLE_QUIET * 1000);
+        quiet = this.later(finish, VIEWPORT_SETTLE_QUIET * 1000);
       };
       vv.addEventListener('resize', bump);
       bump();

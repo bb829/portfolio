@@ -5,7 +5,8 @@ const SOURCES = {
   transition: require('@/assets/audio/sound-2.mp3')
 };
 
-const DECODED = ['transition'];
+// Played through the audio context: one tap unlocks it for all of these at once.
+const DECODED = ['accessGranted', 'transition'];
 
 const AudioCtx = window.AudioContext || window.webkitAudioContext;
 const ctx = AudioCtx ? new AudioCtx() : null;
@@ -13,6 +14,7 @@ const buffers = {};
 const pendingSources = {};
 const unlocked = new Set();
 const blocked = new Set();
+let loggedIn = false;
 
 // Keeps iOS from treating the page as ambient sound (muted by the silent switch).
 if (navigator.audioSession) {
@@ -54,7 +56,11 @@ function useDownloaded(key) {
 
 // iOS only lets an audio element play from a timer after that same element has been
 // started inside a tap or key press, so start every one of them silently during a gesture.
-export function unlockSounds() {
+//
+// iOS also lets muted audio start without a real gesture, so a successful silent start
+// before login proves nothing. The login itself therefore always starts them all again.
+export function unlockSounds(atLogin = false) {
+  if (atLogin) loggedIn = true;
   if (ctx && ctx.state !== 'running') {
     ctx.resume().catch(() => {});
     const silent = ctx.createBufferSource();
@@ -63,7 +69,7 @@ export function unlockSounds() {
     silent.start(0);
   }
   Object.entries(sounds).forEach(([key, audio]) => {
-    if (unlocked.has(key) || audio.unlocking || !audio.paused) return;
+    if (atLogin ? !audio.paused && !audio.unlocking : unlocked.has(key) || audio.unlocking || !audio.paused) return;
     audio.unlocking = true;
     audio.muted = true;
     const done = () => {
@@ -80,9 +86,12 @@ export function unlockSounds() {
   });
 }
 
-function handleGesture() {
+function handleGesture(event) {
+  // Password autofill sends scripted key events, which don't unlock anything.
+  if (!event.isTrusted) return;
   blocked.forEach(key => playSound(key).catch(err => console.warn('Audio still blocked:', err)));
-  unlockSounds();
+  if (!loggedIn) unlockSounds();
+  else if (ctx && ctx.state !== 'running' && !document.hidden) ctx.resume().catch(() => {});
 }
 
 ['touchend', 'click', 'keydown'].forEach(type => {
@@ -124,7 +133,10 @@ export function playSound(key) {
     const source = ctx.createBufferSource();
     source.buffer = buffers[key];
     source.connect(ctx.destination);
+    // Report progress on the element, so callers can listen the same way for every sound.
+    source.onended = () => sounds[key].dispatchEvent(new Event('ended'));
     source.start(0);
+    sounds[key].dispatchEvent(new Event('playing'));
     return Promise.resolve();
   }
   const audio = sounds[key];

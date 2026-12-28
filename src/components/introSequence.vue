@@ -224,6 +224,7 @@ const GLITCH_TINTS = ['#ff003c', '#00dcff', '#ff00d4', '#7dff00', '#ffffff'];
 
 const VOICES = ['accessGranted'];
 const VOICE_TIMEOUT = 12;
+const VOICE_LENGTH = 2.6;
 
 const LINE_FORM_START = 0.5;
 const LINE_FORM_DURATION = 1.5;
@@ -1634,7 +1635,12 @@ export default {
         voice.addEventListener('error', finish);
         voice.addEventListener('playing', begin);
         const started = playSound(key);
-        if (started) started.catch(err => { console.warn('Voice-over could not play:', err); finish(); });
+        if (started) started.catch(err => { 
+          console.warn('Voice-over could not play:', err);
+          // The song and visuals follow the voice-over, so keep its time even when it is silent.
+          const length = Number.isFinite(voice.duration) && voice.duration > 0 ? voice.duration : VOICE_LENGTH;
+          this.later(finish, length * 1000);
+        });
       });
       this._voiceQueue = this._voiceQueue.then(play);
       return this._voiceQueue;

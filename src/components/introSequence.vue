@@ -64,6 +64,7 @@ import ride4Url from '@/assets/video/ride-4.mp4';
 import ride5Url from '@/assets/video/ride-5.mp4';
 
 const FACE_SCALE = 0.75;
+const MOBILE_FACE_SCALE = 0.75;
 const CAMERA_Z = 800;
 const CAMERA_FOV = 75;
 const WARP = { delay: 0, distance: 9000, fov: 110, duration: 0.5, reveal: [0.08, 0.45], minDot: 0.35, warmOpacity: 0.004 };
@@ -398,6 +399,8 @@ export default {
         alignGround(this._bikeViews);
         matchHeight(this._bikeViews, face.targets);
         this._bikeFit = this.fitShapes(this._bikeViews);
+        // After the bike, which takes its size from the full-size face.
+        if (IS_MOBILE) this.shrinkFace(MOBILE_FACE_SCALE);
         this._photoUrl = URL.createObjectURL(new Blob([photoBuf], { type: 'image/jpeg' }));
         this.$refs.faceImage.src = this._photoUrl;
         this.layoutFaceImage();
@@ -409,6 +412,14 @@ export default {
       this._loadProgress = 1;
       this._loaded = true;
       this.loadClips('ride', RIDE_URLS);
+    },
+    shrinkFace(factor) {
+      [this.faceTargetPositions, ...this._views].forEach(shape => shape.forEach(p => {
+        p.x *= factor;
+        p.y *= factor;
+        p.z *= factor;
+      }));
+      this._faceFit.scale *= factor;
     },
     async parseViews(buffers) {
       const views = [];

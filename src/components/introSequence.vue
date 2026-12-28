@@ -340,9 +340,11 @@ export default {
     this.measure();
     this.initThree();
     this.animate();
-    this.animateThreeContainer();
+    this._settling = true;
     this.whenViewportSettled(() => {
+      this._settling = false;
       this.handleResize();
+      this.animateThreeContainer();
       this.loadingRing();
     });
     this.loadAssets();
@@ -843,6 +845,7 @@ export default {
       this._camera.updateProjectionMatrix();
     },
     handleResize() {
+      if (this._settling) return;
       this.measure();
       this.applyViewport();
       this.layoutFaceImage();

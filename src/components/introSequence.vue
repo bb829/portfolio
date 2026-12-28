@@ -98,6 +98,17 @@ function alignGround(shapes) {
   });
 }
 
+function matchHeight(shapes, reference) {
+  const ref = verticalRange(reference);
+  const own = verticalRange(shapes[0]);
+  const scale = (ref.high - ref.low) / (own.high - own.low);
+  shapes.forEach(shape => shape.forEach(p => {
+    p.x *= scale;
+    p.y *= scale;
+    p.z *= scale;
+  }));
+}
+
 function subsample(arr, n) {
   if (!arr || arr.length <= n) return arr;
   const out = new Array(n);
@@ -144,7 +155,7 @@ const LOADING_PHASES = [
 const FINAL_TITLE = 'PREPARING VERTEX';
 const VEHICLE_PHASES = [
   { title: 'ACCESSING VEHICLE API', end: 0.4, duration: 5.6 },
-  { title: 'GATHERING PERFORMANCE DIAGNOSTICS', end: 0.75, duration: 5 },
+  { title: 'GATHERING PERFORMANCE DATA', end: 0.75, duration: 5 },
   { title: 'PREPARING VERTEX', end: 1, duration: 3.4 }
 ];
 const BIKE_HOLD = 1;
@@ -362,6 +373,7 @@ export default {
         this._faceFit = this.fitShapes([this.faceTargetPositions, ...this._views]);
         this._bikeViews = bikeBufs.map(buf => subsample(parseViewPoints(buf), POINT_COUNT));
         alignGround(this._bikeViews);
+        matchHeight(this._bikeViews, face.targets);
         this.fitShapes(this._bikeViews);
         this._photoUrl = URL.createObjectURL(new Blob([photoBuf], { type: 'image/jpeg' }));
         this.$refs.faceImage.src = this._photoUrl;

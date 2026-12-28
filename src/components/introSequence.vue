@@ -179,7 +179,7 @@ const RIDE_URLS = IS_PORTRAIT
   : [ride1Url, ride2Url, ride3Url, ride4Url, ride5Url];
 const SONG_BEAT = { first: 20.005, beat: 0.4, beatsPerBar: 4 };
 const RIDE_BARS = { firstBar: 2, everyBars: 2, length: 1 };
-const RIDE_PINNED = { 3: 33.0 };
+const RIDE_PINNED = { 3: IS_MOBILE ? 32.8 : 33.0 };
 const VEHICLE_ORDER = [
   { set: 'ride', index: 0 },
   { set: 'ride', index: 1 },

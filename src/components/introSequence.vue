@@ -1,5 +1,5 @@
 <template>
-  <div class="introSequence" :class="{ glitching: glitching, 'on-white': onWhite }" :style="glitchStyle">
+  <div class="introSequence" :class="{ glitching: glitching, 'on-white': onWhite, 'low-power': lowPower }" :style="glitchStyle">
     <div class="tv-screen">
       <div class="overlay"></div>
       <div ref="planet" class="planet glitch-target"></div>
@@ -42,6 +42,7 @@ import * as THREE from 'three';
 import { gsap } from 'gsap';
 import '@fontsource/fira-sans/400.css';
 import { sounds, playSound } from '@/audio';
+import { isFrameRateLimited } from '@/frameRate';
 import { worldScreenPoints } from './worldComponent.vue';
 import motorVideoUrl from '@/assets/video/motor.mp4';
 import meMobile1Url from '@/assets/video/me_mobile_1.mp4';
@@ -313,6 +314,7 @@ export default {
       loadingPhase: LOADING_PHASES[0].title,
       glitching: false,
       onWhite: false,
+      lowPower: IS_TOUCH && isFrameRateLimited(),
       glitchStyle: {},
       glitchBars: [],
       offsetY: 0
@@ -836,7 +838,8 @@ export default {
     animateThreeContainer() {
       const camera = this._camera;
       // A late frame should slow the fly-in down slightly instead of making it jump ahead.
-      gsap.ticker.lagSmoothing(50, 17);
+      if (this.lowPower) gsap.ticker.lagSmoothing(100, 33);
+      else gsap.ticker.lagSmoothing(50, 17);
       gsap.to(camera, {
         fov: CAMERA_FOV,
         delay: WARP.delay,
@@ -980,11 +983,14 @@ export default {
           photoOff + FACE_SHAKE.out + FACE_SHAKE.back + FACE_HOLD + this.ringSwapLead());
       this._imageTL = tl;
     },
+    pixelRatio() {
+      return Math.min(window.devicePixelRatio || 1, IS_MOBILE && !this.lowPower ? 3 : 2);
+    },
     initThree() {
       const scene = markRaw(new THREE.Scene());
       const camera = markRaw(new THREE.PerspectiveCamera(CAMERA_FOV, this.width / this.height, 0.1, CAMERA_Z + WARP.distance + 1000));
       const renderer = markRaw(new THREE.WebGLRenderer({ antialias: true, alpha: true }));
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 3 : 2));
+      renderer.setPixelRatio(this.pixelRatio());
       renderer.setSize(this.width, this.height);
       renderer.setClearColor(0x000000, 0);
 
@@ -1443,7 +1449,7 @@ export default {
       const scene = markRaw(new THREE.Scene());
       scene.add(field);
       const renderer = markRaw(new THREE.WebGLRenderer({ antialias: true, alpha: true }));
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 3 : 2));
+      renderer.setPixelRatio(this.pixelRatio());
       renderer.setSize(this.width, this.height);
       renderer.setClearColor(0x000000, 0);
       this.$refs.travelContainer.appendChild(renderer.domElement);
@@ -1837,6 +1843,12 @@ export default {
   opacity: 0.09;
   mix-blend-mode: screen;
   animation: vhs-static 0.4s steps(1) infinite;
+}
+
+/* Blending a full-screen layer is costly; at this opacity it looks nearly the same without. */
+.introSequence.low-power:not(.on-white) .vhs-noise {
+  mix-blend-mode: normal;
+  opacity: 0.07;
 }
 
 .vhs-scanlines {

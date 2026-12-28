@@ -195,7 +195,7 @@ const COUNTDOWN = { digits: [3, 2, 1], height: 0.32, stroke: 3, dotPx: 1.5, morp
 const TRAVEL = { dots: 14000, depth: 6000, near: 500, minDistance: 300, speed: 420, opacity: 0.8, fadeIn: 0.6, early: 0.3 };
 const SONG_LENGTH = 65.69;
 const WIP_TEXT = { delay: 1.0 };
-const PLANET = { top: 0.5, basePx: 100, startPx: 3, endFrac: 0.1, fadeIn: 1.2, hit: 0.6, hitSpeed: 25, soundLead: 0.3 };
+const PLANET = { top: 0.5, basePx: 100, startPx: 9, endFrac: 0.3, fadeIn: 1.2, hit: 0.6, hitSpeed: 25, soundLead: 0.3 };
 const WORLD_HANDOFF = { morph: 1.4, dotPx: 2.5, fade: 0.6 };
 const DIGIT_PATHS = {
   1: ctx => { ctx.moveTo(0.22, 0.2); ctx.lineTo(0.45, 0); ctx.lineTo(0.45, 1); },
@@ -1780,6 +1780,9 @@ export default {
   font-size: 16px;
   letter-spacing: 0.15em;
   font-variant-numeric: tabular-nums;
+  /* Black outline: keeps the numbers readable on top of the white planet. */
+  -webkit-text-stroke: 3px #000;
+  paint-order: stroke fill;
 }
 
 .motor-video {

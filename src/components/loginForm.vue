@@ -40,7 +40,7 @@ export default {
     const login = () => {
       if (password.value === 'vISION') {
         playSound('passcode').catch(err => console.warn('Passcode sound could not play:', err));
-        unlockSounds(true);
+        unlockSounds();
         if (input.value) input.value.blur();
         isLoggedIn.value = true;
         emit('login-status', isLoggedIn.value);

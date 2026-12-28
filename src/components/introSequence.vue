@@ -14,7 +14,8 @@
         <div class="percent">{{ displayPercent }}%</div>
       </div>
       <img ref="faceImage" class="face-image glitch-target glitch-fringe" alt="" />
-      <video ref="motorVideo" class="motor-video" muted playsinline preload="auto"></video>
+      <video ref="motorVideo" class="motor-video" :class="{ 'motor-video--fit-width': isPortrait }"
+        muted playsinline preload="auto"></video>
       <video v-for="(url, i) in meUrls" :key="'me' + i" :ref="el => setClipVideo('me', el, i)" class="motor-video" muted
         playsinline preload="auto"></video>
       <video v-for="(url, i) in rideUrls" :key="i" :ref="el => setClipVideo('ride', el, i)" class="motor-video" muted
@@ -43,6 +44,15 @@ import '@fontsource/fira-sans/400.css';
 import { sounds, playSound } from '@/audio';
 import { worldScreenPoints } from './worldComponent.vue';
 import motorVideoUrl from '@/assets/video/motor.mp4';
+import meMobile1Url from '@/assets/video/me_mobile_1.mp4';
+import meMobile2Url from '@/assets/video/me_mobile_2.mp4';
+import meMobile3Url from '@/assets/video/me_mobile_3.mp4';
+import meMobile4Url from '@/assets/video/me_mobile_4.mp4';
+import rideMobile1Url from '@/assets/video/ride_mobile_1.mp4';
+import rideMobile2Url from '@/assets/video/ride_mobile_2.mp4';
+import rideMobile3Url from '@/assets/video/ride_mobile_3.mp4';
+import rideMobile4Url from '@/assets/video/ride_mobile_4.mp4';
+import rideMobile5Url from '@/assets/video/ride_mobile_5.mp4';
 import me1Url from '@/assets/video/me-1.mp4';
 import me2Url from '@/assets/video/me-2.mp4';
 import me3Url from '@/assets/video/me-3.mp4';
@@ -58,26 +68,14 @@ const CAMERA_Z = 800;
 const CAMERA_FOV = 75;
 const WARP = { delay: 0, distance: 9000, fov: 110, duration: 0.5 };
 const IS_MOBILE = window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 768;
-const POINT_COUNT = IS_MOBILE ? 6563 : 12000;
-const MOBILE_FIT = { width: 0.85, height: 0.7 };
-const MOBILE_FACE_SCALE = 0.75;
-const DOT_SCALE = IS_MOBILE ? 2.69 : 2;
-const FACE_DOT_SIZE = IS_MOBILE ? 6 : 4;
-
-function createDotTexture() {
-  const size = 96;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  const gradient = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
-  gradient.addColorStop(0.55, 'rgba(255, 255, 255, 1)');
-  gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, size, size);
-  return new THREE.CanvasTexture(canvas);
-}
+const IS_PORTRAIT = window.innerHeight > window.innerWidth;
+const POINT_COUNT = 12000;
+const SCREEN_FIT = { width: 0.85, height: 0.7 };
+const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches;
+const TOUCH_DOT_FACTOR = 0.7;
+const DOT_FACTOR = IS_TOUCH ? TOUCH_DOT_FACTOR : 1;
+const DOT_SCALE = 2 * DOT_FACTOR;
+const FACE_DOT_SIZE = 4 * DOT_FACTOR;
 
 function verticalRange(shape) {
   const ys = shape.map(p => p.y).sort((a, b) => a - b);
@@ -167,11 +165,15 @@ const APPROACH_PHASES = [
 const FACE_HOLD = 1;
 const SONG_CUES = { vehicle: 20.15, approach: 44.35 };
 const LOADING_FIT = [0.4, 3];
-const ME_URLS = [me1Url, me2Url, me3Url, me4Url];
+const ME_URLS = IS_PORTRAIT
+  ? [meMobile1Url, meMobile2Url, meMobile3Url, meMobile4Url]
+  : [me1Url, me2Url, me3Url, me4Url];
 const INTRO_BEAT = { first: 0.15, beat: 0.5, beatsPerBar: 4 };
 const ME_BEATS = { first: 0, every: 6, show: 3 };
 const CLIP_LATE = 0.5;
-const RIDE_URLS = [ride1Url, ride2Url, ride3Url, ride4Url, ride5Url];
+const RIDE_URLS = IS_PORTRAIT
+  ? [rideMobile1Url, rideMobile2Url, rideMobile3Url, rideMobile4Url, rideMobile5Url]
+  : [ride1Url, ride2Url, ride3Url, ride4Url, ride5Url];
 const SONG_BEAT = { first: 20.005, beat: 0.4, beatsPerBar: 4 };
 const RIDE_BARS = { firstBar: 2, everyBars: 2, length: 1 };
 const RIDE_PINNED = { 3: 33.0 };
@@ -186,9 +188,9 @@ const VEHICLE_ORDER = [
 const MOTOR_VIDEO = { length: 2, flashIn: [0.05, 0.05, 0.05, 0.05], flickerOut: [0.07, 0.05, 0.07, 0.05] };
 const RING_SWAP = { flicker: [0.07, 0.05, 0.07, 0.05], gap: 0.15, appear: 0.35 };
 const COUNTDOWN = { digits: [3, 2, 1], height: 0.32, stroke: 3, dotPx: 1.5, morph: 0.6, hold: 1 };
-const TRAVEL = { dots: IS_MOBILE ? 6000 : 14000, depth: 6000, near: 500, minDistance: 300, speed: 420, opacity: 0.8, fadeIn: 0.6, early: 0.3 };
+const TRAVEL = { dots: 14000, depth: 6000, near: 500, minDistance: 300, speed: 420, opacity: 0.8, fadeIn: 0.6, early: 0.3 };
 const SONG_LENGTH = 65.69;
-const WIP_TEXT = { delay: 1.0, flicker: [0.07, 0.05, 0.07, 0.05] };
+const WIP_TEXT = { delay: 1.0 };
 const PLANET = { top: 0.5, basePx: 100, startPx: 3, endFrac: 0.1, fadeIn: 1.2, hit: 0.6, hitSpeed: 25, soundLead: 0.3 };
 const WORLD_HANDOFF = { morph: 1.4, dotPx: 2.5, fade: 0.6 };
 const DIGIT_PATHS = {
@@ -294,6 +296,7 @@ export default {
   data() {
     return {
       rideUrls: RIDE_URLS,
+      isPortrait: IS_PORTRAIT,
       meUrls: ME_URLS,
       points: null,
       audio: null,
@@ -374,7 +377,7 @@ export default {
         this._bikeViews = bikeBufs.map(buf => subsample(parseViewPoints(buf), POINT_COUNT));
         alignGround(this._bikeViews);
         matchHeight(this._bikeViews, face.targets);
-        this.fitShapes(this._bikeViews);
+        this._bikeFit = this.fitShapes(this._bikeViews);
         this._photoUrl = URL.createObjectURL(new Blob([photoBuf], { type: 'image/jpeg' }));
         this.$refs.faceImage.src = this._photoUrl;
         this.layoutFaceImage();
@@ -416,17 +419,14 @@ export default {
       });
       const cx = (minX + maxX) / 2;
       const cy = (minY + maxY) / 2;
-      let scale = 1;
-      if (IS_MOBILE) {
-        let extX = 0, extY = 0;
-        shapes.forEach(s => s.forEach(p => {
-          extX = Math.max(extX, Math.abs(p.x - cx));
-          extY = Math.max(extY, Math.abs(p.y - cy));
-        }));
-        const halfH = CAMERA_Z * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV) / 2);
-        const halfW = halfH * (this.width / this.height);
-        scale = Math.min(1, (halfW * MOBILE_FIT.width) / extX, (halfH * MOBILE_FIT.height) / extY) * MOBILE_FACE_SCALE;
-      }
+      let extX = 0, extY = 0;
+      shapes.forEach(s => s.forEach(p => {
+        extX = Math.max(extX, Math.abs(p.x - cx));
+        extY = Math.max(extY, Math.abs(p.y - cy));
+      }));
+      const halfH = CAMERA_Z * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV) / 2);
+      const halfW = halfH * (this.width / this.height);
+      const scale = Math.min(1, (halfW * SCREEN_FIT.width) / extX, (halfH * SCREEN_FIT.height) / extY);
       shapes.forEach(s => s.forEach(p => {
         p.x = (p.x - cx) * scale;
         p.y = (p.y - cy) * scale;
@@ -551,7 +551,7 @@ export default {
     startSequence() {
       this.hideLoadingRing();
       if (this._loadFailed) return;
-      this.scanIn(this.faceTargetPositions, [this.faceTargetPositions, ...this._views]);
+      this.scanIn(this.faceTargetPositions, [this.faceTargetPositions, ...this._views], this.shapeDotSize(this._faceFit));
       this.rotateThrough([...this._views, this.faceTargetPositions]);
       this.swapToFaceImage();
     },
@@ -924,8 +924,6 @@ export default {
       const camera = markRaw(new THREE.PerspectiveCamera(CAMERA_FOV, this.width / this.height, 0.1, CAMERA_Z + WARP.distance + 1000));
       const renderer = markRaw(new THREE.WebGLRenderer({ antialias: true, alpha: true }));
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 3 : 2));
-      const dotMap = IS_MOBILE ? markRaw(createDotTexture()) : null;
-      this._dotMap = dotMap;
       renderer.setSize(this.width, this.height);
       renderer.setClearColor(0x000000, 0);
 
@@ -970,8 +968,7 @@ export default {
 
       const material = new THREE.PointsMaterial({
         size: FACE_DOT_SIZE,
-        vertexColors: true,
-        ...(dotMap && { map: dotMap, transparent: true, depthWrite: false })
+        vertexColors: true
       });
 
       this.points = markRaw(new THREE.Points(geometry, material));
@@ -981,7 +978,6 @@ export default {
         const fringe = new THREE.Points(geometry, new THREE.PointsMaterial({
           size: 1,
           vertexColors: true,
-          map: dotMap,
           color,
           transparent: true,
           opacity: FRINGE_OPACITY,
@@ -1012,7 +1008,6 @@ export default {
       this._orbit = markRaw(new THREE.Points(orbitGeometry, new THREE.PointsMaterial({
         size: 1,
         vertexColors: true,
-        map: dotMap,
         transparent: true,
         opacity: 0,
         depthWrite: false
@@ -1144,7 +1139,10 @@ export default {
         }, PERSONALITY_DELAY * 1000));
       }, FIRST_VOICE_DELAY * 1000);
     },
-    scanIn(face, allShapes) {
+    shapeDotSize(fit) {
+      return FACE_DOT_SIZE * (fit ? Math.min(1, fit.scale) : 1);
+    },
+    scanIn(face, allShapes, dotSize = FACE_DOT_SIZE) {
       let top = -Infinity;
       let bottom = Infinity;
       allShapes.forEach(shape => shape.forEach(p => {
@@ -1169,7 +1167,7 @@ export default {
         const line = face.map((p, i) => ({ x: lineX[i], y: top, z: 0 }));
         const white = new Float32Array(face.length).fill(1);
         this.morphPoints(line, white, LINE_FORM_DURATION, 'power3.inOut');
-        gsap.to(this.points.material, { size: FACE_DOT_SIZE, duration: LINE_FORM_DURATION, ease: 'power3.inOut' });
+        gsap.to(this.points.material, { size: dotSize, duration: LINE_FORM_DURATION, ease: 'power3.inOut' });
       }, LINE_FORM_START * 1000);
 
       this._scanTween = gsap.to(this._scan, {
@@ -1187,7 +1185,7 @@ export default {
       this.hideLoadingRing();
       const bike = this._bikeViews;
       if (this._loadFailed || !bike || !bike.length) return;
-      this.scanIn(bike[0], bike);
+      this.scanIn(bike[0], bike, this.shapeDotSize(this._bikeFit));
       this.rotateThrough([...bike.slice(1), bike[0]]);
       const rotationEnd = ROTATION_START + (bike.length - 1) * VIEW_INTERVAL;
       this.later(() => this.startRingLoading(APPROACH_PHASES, null, () => this.startCountdown(),
@@ -1234,7 +1232,7 @@ export default {
       COUNTDOWN.digits.forEach((digit, i) => {
         this.later(() => {
           this.morphPoints(this.digitTargets(digit), white, COUNTDOWN.morph, 'power3.inOut');
-          if (i === 0) gsap.to(this.points.material, { size: COUNTDOWN.dotPx / pxPerUnit, duration: COUNTDOWN.morph, ease: 'power3.inOut' });
+          if (i === 0) gsap.to(this.points.material, { size: COUNTDOWN.dotPx * DOT_FACTOR / pxPerUnit, duration: COUNTDOWN.morph, ease: 'power3.inOut' });
         }, (LINE_FORM_START + i * step) * 1000);
       });
       this.later(() => this.hitPlanet(), this.countdownLength() * 1000);
@@ -1354,13 +1352,8 @@ export default {
     showWorkInProgress() {
       gsap.set(this.$refs.wip, { opacity: 1 });
       const text = this.$refs.wipText;
-      const tl = gsap.timeline({ delay: WIP_TEXT.delay }).set(text, { opacity: 0 }, 0);
-      WIP_TEXT.flicker.forEach((duration, i) => {
-        tl.set(text, { opacity: i % 2 === 0 ? 1 : 0 }).to({}, { duration });
-      });
-      tl.set(text, { opacity: 1 });
       gsap.set(text, { opacity: 0 });
-      this._wipTextTL = tl;
+      this._wipTextTL = gsap.set(text, { opacity: 1, delay: WIP_TEXT.delay });
       this.onWhite = true;
       this._wipShown = true;
       gsap.set([this.$refs.threeContainer, this.$refs.travelContainer, this.$refs.planet], { opacity: 0 });
@@ -1387,8 +1380,7 @@ export default {
         vertexColors: true,
         transparent: true,
         opacity: TRAVEL.opacity,
-        depthWrite: false,
-        ...(this._dotMap && { map: this._dotMap })
+        depthWrite: false
       });
       const field = markRaw(new THREE.Points(geometry, material));
       const scene = markRaw(new THREE.Scene());
@@ -1647,7 +1639,6 @@ export default {
     }
     if (this._travelRenderer) this._travelRenderer.dispose();
     if (this._worldExtras) this._worldExtras.geometry.dispose();
-    if (this._dotMap) this._dotMap.dispose();
     if (this._renderer) {
       this._renderer.dispose();
     }
@@ -1737,6 +1728,10 @@ export default {
   object-fit: cover;
   opacity: 0;
   pointer-events: none;
+}
+
+.motor-video--fit-width {
+  object-fit: contain;
 }
 
 .motor-flash {

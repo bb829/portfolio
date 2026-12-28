@@ -115,6 +115,10 @@ function subsample(arr, n) {
 }
 
 const GROUND_PERCENTILE = 0.01;
+const MOTION_STRIDE = 7;
+const KEYBOARD_MIN_PX = 120;
+
+const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
 const ASSETS = {
   face: { url: '/json/face_point_cloud_mesh.json', weight: 1307 },
@@ -207,7 +211,7 @@ const STEP_SIZE = [0.005, 0.03];
 const BIG_STEP = { chance: 0.12, size: [0.05, 0.08] };
 const STEP_WAIT = [0.05, 0.24];
 const STALL = { chance: 0.12, wait: [0.4, 0.9] };
-const FIRST_VOICE_DELAY = 0.2;
+const FIRST_VOICE_DELAY = 0;
 const PERSONALITY_DELAY = 0.5;
 const SONG_DELAY = 1;
 const randomIn = ([min, max]) => min + Math.random() * (max - min);
@@ -341,10 +345,21 @@ export default {
     this.initThree();
     this.animate();
     this._settling = true;
-    this.whenViewportSettled(() => {
+    // Resolves once the dots have flown in; heavy work waits for it so it can't drop frames.
+    this._entrance = new Promise(resolve => { this._entranceDone = resolve; });
+    this.whenViewportSettled(async () => {
       this._settling = false;
       this.handleResize();
+      this.prepareRing();
+      this.prepareEntrance();
+      // Let the resized canvas draw at the start position before the clock starts.
+      await nextFrame();
+      await nextFrame();
+      if (this._unmounted) return;
       this.animateThreeContainer();
+      await this._entrance;
+      if (this._unmounted) return;
+      this.scheduleGlitch();
       this.loadingRing();
     });
     this.loadAssets();
@@ -365,6 +380,8 @@ export default {
       };
       try {
         const buffers = await Promise.all(list.map((a, i) => fetchWithProgress(a.url, track(i))));
+        await this._entrance;
+        if (this._unmounted) return;
         const faceBuf = buffers[0];
         const viewBufs = buffers.slice(1, 1 + ASSETS.views.length);
         const photoBuf = buffers[1 + ASSETS.views.length];
@@ -374,9 +391,9 @@ export default {
         const face = parsePointCloud(faceBuf);
         this.faceTargetPositions = subsample(face.targets, POINT_COUNT);
         this._faceImageFrame = face.image;
-        this._views = viewBufs.map(buf => subsample(parseViewPoints(buf), POINT_COUNT));
+        this._views = await this.parseViews(viewBufs);
         this._faceFit = this.fitShapes([this.faceTargetPositions, ...this._views]);
-        this._bikeViews = bikeBufs.map(buf => subsample(parseViewPoints(buf), POINT_COUNT));
+        this._bikeViews = await this.parseViews(bikeBufs);
         alignGround(this._bikeViews);
         matchHeight(this._bikeViews, face.targets);
         this._bikeFit = this.fitShapes(this._bikeViews);
@@ -392,6 +409,14 @@ export default {
       this._loaded = true;
       this.loadClips('ride', RIDE_URLS);
     },
+    async parseViews(buffers) {
+      const views = [];
+      for (const buf of buffers) {
+        await nextFrame();
+        views.push(subsample(parseViewPoints(buf), POINT_COUNT));
+      }
+      return views;
+    },
     setClipVideo(set, el, i) {
       if (!this._clipEls) this._clipEls = { me: [], ride: [] };
       this._clipEls[set][i] = el;
@@ -401,7 +426,8 @@ export default {
       urls.forEach((url, i) => {
         fetch(url)
           .then(res => (res.ok ? res.blob() : Promise.reject(new Error(`${url}: HTTP ${res.status}`))))
-          .then(blob => {
+          .then(async blob => {
+            await this._entrance;
             if (this._unmounted) return;
             const blobUrl = URL.createObjectURL(blob);
             this._clipBlobUrls.push(blobUrl);
@@ -732,7 +758,6 @@ export default {
       }
       ctx.putImageData(img, 0, 0);
       this.$refs.vhs.style.setProperty('--vhs-noise', `url(${canvas.toDataURL()})`);
-      this.scheduleGlitch();
     },
     scheduleGlitch() {
       this.later(() => {
@@ -776,12 +801,18 @@ export default {
         tint: GLITCH_TINTS[Math.floor(Math.random() * GLITCH_TINTS.length)]
       }));
     },
-    animateThreeContainer() {
+    prepareEntrance() {
       const camera = this._camera;
-      gsap.set(this.$refs.threeContainer, { opacity: 1, delay: WARP.delay });
       camera.position.z = CAMERA_Z + WARP.distance;
       camera.fov = WARP.fov;
       camera.updateProjectionMatrix();
+      this.points.material.size = FACE_DOT_SIZE * camera.position.z / CAMERA_Z;
+    },
+    animateThreeContainer() {
+      const camera = this._camera;
+      // A late frame should slow the fly-in down slightly instead of making it jump ahead.
+      gsap.ticker.lagSmoothing(50, 17);
+      gsap.set(this.$refs.threeContainer, { opacity: 1, delay: WARP.delay });
       gsap.to(camera, {
         fov: CAMERA_FOV,
         delay: WARP.delay,
@@ -790,13 +821,16 @@ export default {
         onUpdate: () => camera.updateProjectionMatrix()
       });
       const material = this.points.material;
-      material.size = FACE_DOT_SIZE * camera.position.z / CAMERA_Z;
       gsap.to(camera.position, {
         z: CAMERA_Z,
         delay: WARP.delay,
         duration: WARP.duration,
         ease: 'expo.out',
-        onUpdate: () => { if (!this.morphingToFace) material.size = FACE_DOT_SIZE * camera.position.z / CAMERA_Z; }
+        onUpdate: () => { if (!this.morphingToFace) material.size = FACE_DOT_SIZE * camera.position.z / CAMERA_Z; },
+        onComplete: () => {
+          gsap.ticker.lagSmoothing(500, 33);
+          this._entranceDone();
+        }
       });
     },
     measure() {
@@ -825,7 +859,11 @@ export default {
       };
       const bump = () => {
         if (quiet) this.cancelTimer(quiet);
-        quiet = this.later(finish, VIEWPORT_SETTLE_QUIET * 1000);
+        quiet = this.later(() => {
+          // iOS can report the closed keyboard late; keep waiting (up to the cap) until it is gone.
+          if (window.innerHeight - vv.height * vv.scale > KEYBOARD_MIN_PX) bump();
+          else finish();
+        }, VIEWPORT_SETTLE_QUIET * 1000);
       };
       vv.addEventListener('resize', bump);
       bump();
@@ -939,7 +977,9 @@ export default {
       const positions = [];
       const colors = [];
       this._pointsBasePositions = [];
-      this._pointsMovementData = [];
+      // Per dot: amplitude x/y/z, speed x/y/z, phase.
+      const motion = new Float32Array(numPoints * MOTION_STRIDE);
+      this._pointsMotion = motion;
 
       const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
       const aspect = this.width / this.height;
@@ -953,16 +993,15 @@ export default {
 
         colors.push(1, 1, 1);
 
-        this._pointsMovementData.push({
-          amplitudeX: Math.random() * 5 + 2,
-          amplitudeY: Math.random() * 5 + 2,
-          amplitudeZ: Math.random() * 3,
-          speedX: Math.random() * 1.5 + 0.5,
-          speedY: Math.random() * 1.5 + 0.5,
-          speedZ: Math.random() * 0.8 + 0.2,
-          phase: Math.random() * Math.PI * 2,
-          drift: (Math.random() - 0.5) * 0.05
-        });
+        motion.set([
+          Math.random() * 5 + 2,
+          Math.random() * 5 + 2,
+          Math.random() * 3,
+          Math.random() * 1.5 + 0.5,
+          Math.random() * 1.5 + 0.5,
+          Math.random() * 0.8 + 0.2,
+          Math.random() * Math.PI * 2
+        ], i * MOTION_STRIDE);
       }
 
       const geometry = new THREE.BufferGeometry();
@@ -1037,20 +1076,13 @@ export default {
         if (this._paused) return;
 
         if (!this.morphingToFace) {
-          for (let i = 0; i < this._pointsMovementData.length; i++) {
-            const index = i * 3;
-            const baseX = this._pointsBasePositions[index];
-            const baseY = this._pointsBasePositions[index + 1];
-            const baseZ = this._pointsBasePositions[index + 2];
-            const movement = this._pointsMovementData[i];
-
-            const offsetX = movement.amplitudeX * Math.sin(time * movement.speedX + movement.phase) + (Math.random() - 0.5) * movement.drift;
-            const offsetY = movement.amplitudeY * Math.cos(time * movement.speedY + movement.phase) + (Math.random() - 0.5) * movement.drift;
-            const offsetZ = movement.amplitudeZ * Math.sin(time * movement.speedZ + movement.phase) + (Math.random() - 0.5) * movement.drift;
-
-            positions[index] = baseX + offsetX;
-            positions[index + 1] = baseY + offsetY;
-            positions[index + 2] = baseZ + offsetZ;
+          const base = this._pointsBasePositions;
+          const motion = this._pointsMotion;
+          for (let k = 0, m = 0; k < base.length; k += 3, m += MOTION_STRIDE) {
+            const phase = motion[m + 6];
+            positions[k] = base[k] + motion[m] * Math.sin(time * motion[m + 3] + phase);
+            positions[k + 1] = base[k + 1] + motion[m + 1] * Math.cos(time * motion[m + 4] + phase);
+            positions[k + 2] = base[k + 2] + motion[m + 2] * Math.sin(time * motion[m + 5] + phase);
           }
         }
 
@@ -1104,7 +1136,7 @@ export default {
         }
       });
     },
-    loadingRing() {
+    prepareRing() {
       const count = POINT_COUNT;
       const ring = [];
       const ringFrac = new Float32Array(count);
@@ -1120,7 +1152,9 @@ export default {
       }
       this._ringFrac = ringFrac;
       this._ringTargets = markRaw(ring);
-
+    },
+    loadingRing() {
+      const ring = this._ringTargets;
       this.later(() => {
         const voiceDone = this.speak('accessGranted');
         voiceDone.then(() => !this._unmounted && this.later(() => this.playSong(), SONG_DELAY * 1000));
@@ -1623,6 +1657,7 @@ export default {
     if (this._wipTL) this._wipTL.kill();
     if (this._wipTextTL) this._wipTextTL.kill();
     if (this._camera) gsap.killTweensOf([this._camera, this._camera.position]);
+    gsap.ticker.lagSmoothing(500, 33);
     if (this._shakeTween) this._shakeTween.kill();
     if (this._scanTween) this._scanTween.kill();
     if (this._finalTween) this._finalTween.kill();

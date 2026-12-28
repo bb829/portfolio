@@ -26,6 +26,8 @@
 import { ref } from 'vue';
 import { playSound, unlockSounds } from '@/audio';
 
+const PASSCODES = ['vISION', 'dem012'];
+
 export default {
   name: 'loginForm',
   props: {
@@ -38,7 +40,7 @@ export default {
     const input = ref(null);
 
     const login = () => {
-      if (password.value === 'vISION') {
+      if (PASSCODES.includes(password.value)) {
         playSound('passcode').catch(err => console.warn('Passcode sound could not play:', err));
         unlockSounds(['accessGranted', 'song']);
         if (input.value) input.value.blur();

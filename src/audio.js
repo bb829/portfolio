@@ -5,12 +5,18 @@ const SOURCES = {
   transition: require('@/assets/audio/sound-2.mp3')
 };
 
-// Only plain audio elements here, no AudioContext: iOS mutes Web Audio when the phone is on
-// silent, and a running context can put the whole page in that muted mode.
-const pendingSources = {};
-const blocked = new Set();
+const DECODED = ['transition'];
+
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+const ctx = AudioCtx ? new AudioCtx() : null;
+const buffers = {};
+let unlockedOnce = false;
 
 export const sounds = {};
+
+function decode(data) {
+  return new Promise((resolve, reject) => ctx.decodeAudioData(data, resolve, reject));
+}
 
 Object.entries(SOURCES).forEach(([key, url]) => {
   const audio = new Audio();
@@ -21,50 +27,47 @@ Object.entries(SOURCES).forEach(([key, url]) => {
   fetch(url)
     .then(res => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(`${res.status} ${url}`))))
     .then(data => {
-      pendingSources[key] = new Blob([data], { type: 'audio/mpeg' });
-      useDownloaded(key);
+      if (ctx && DECODED.includes(key)) {
+        decode(data.slice(0)).then(buffer => { buffers[key] = buffer; }, err => console.warn('Audio decode failed:', err));
+      }
+      // Not after the login: reloading a sound that is about to play cuts off its start.
+      if (!unlockedOnce && audio.paused && audio.currentTime === 0) {
+        audio.src = URL.createObjectURL(new Blob([data], { type: 'audio/mpeg' }));
+        audio.load();
+      }
     })
     .catch(err => console.warn('Audio preload failed:', err));
 });
 
-function useDownloaded(key) {
-  const audio = sounds[key];
-  const blob = pendingSources[key];
-  if (!blob || audio.unlocking || !audio.paused || audio.currentTime !== 0) return;
-  delete pendingSources[key];
-  audio.src = URL.createObjectURL(blob);
-  audio.load();
-}
-
-// iOS only lets an audio element play from a timer after that same element has been
-// started inside a real tap or key press, so the login starts every one of them silently.
-export function unlockSounds() {
-  Object.entries(sounds).forEach(([key, audio]) => {
-    if (!audio.paused) return;
+// Call this inside the login tap: iOS only lets an audio element play from a timer after that
+// same element was started in a real gesture. The running context also keeps the audio
+// output awake, so sounds and videos start without a hitch.
+export function unlockSounds(keys) {
+  unlockedOnce = true;
+  if (ctx && ctx.state !== 'running') {
+    ctx.resume().catch(() => {});
+    const silent = ctx.createBufferSource();
+    silent.buffer = ctx.createBuffer(1, 1, 22050);
+    silent.connect(ctx.destination);
+    silent.start(0);
+  }
+  keys.forEach(key => {
+    const audio = sounds[key];
+    if (!audio || !audio.paused) return;
     audio.unlocking = true;
     audio.muted = true;
     const done = () => {
       if (!audio.unlocking) return;
+      audio.unlocking = false;
       audio.pause();
       audio.currentTime = 0;
       audio.muted = false;
-      audio.unlocking = false;
-      useDownloaded(key);
     };
     const played = audio.play();
     if (played) played.then(done, done);
     else done();
   });
 }
-
-function retryBlocked(event) {
-  if (!event.isTrusted) return;
-  blocked.forEach(key => playSound(key).catch(err => console.warn('Audio still blocked:', err)));
-}
-
-['touchend', 'click', 'keydown'].forEach(type => {
-  document.addEventListener(type, retryBlocked, { capture: true, passive: true });
-});
 
 const hiddenPaused = new Set();
 
@@ -76,7 +79,9 @@ document.addEventListener('visibilitychange', () => {
         hiddenPaused.add(audio);
       }
     });
+    if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {});
   } else {
+    if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
     hiddenPaused.forEach(audio => {
       const played = audio.play();
       if (played) played.catch(err => console.warn('Audio could not resume:', err));
@@ -88,11 +93,18 @@ document.addEventListener('visibilitychange', () => {
 export function playSound(key) {
   if (document.hidden) {
     const audio = sounds[key];
-    if (audio) {
+    if (audio && !DECODED.includes(key)) {
       audio.unlocking = false;
       audio.muted = false;
       hiddenPaused.add(audio);
     }
+    return Promise.resolve();
+  }
+  if (ctx && ctx.state === 'running' && buffers[key]) {
+    const source = ctx.createBufferSource();
+    source.buffer = buffers[key];
+    source.connect(ctx.destination);
+    source.start(0);
     return Promise.resolve();
   }
   const audio = sounds[key];
@@ -100,12 +112,5 @@ export function playSound(key) {
   audio.unlocking = false;
   audio.muted = false;
   audio.volume = 1;
-  blocked.delete(key);
-  const played = audio.play();
-  if (!played) return Promise.resolve();
-  return played.catch(err => {
-    // The song drives the intro; if it is refused, start it on the next tap.
-    if (key === 'song' && err.name === 'NotAllowedError') blocked.add(key);
-    throw err;
-  });
+  return audio.play() || Promise.resolve();
 }

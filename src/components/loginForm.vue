@@ -26,7 +26,7 @@
 import { ref } from 'vue';
 import { playSound, unlockSounds } from '@/audio';
 
-const PASSCODES = ['vISION', 'dem012'];
+const PASSCODES = ['vISION', 'dem012', 'temp01'];
 
 export default {
   name: 'loginForm',

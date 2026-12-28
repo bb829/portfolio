@@ -66,7 +66,7 @@ import ride5Url from '@/assets/video/ride-5.mp4';
 const FACE_SCALE = 0.75;
 const CAMERA_Z = 800;
 const CAMERA_FOV = 75;
-const WARP = { delay: 0, distance: 9000, fov: 110, duration: 0.5 };
+const WARP = { delay: 0, distance: 9000, fov: 110, duration: 0.5, reveal: [0.08, 0.45], minDot: 0.35, warmOpacity: 0.004 };
 const IS_MOBILE = window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 768;
 const IS_PORTRAIT = window.innerHeight > window.innerWidth;
 const POINT_COUNT = 12000;
@@ -806,13 +806,25 @@ export default {
       camera.position.z = CAMERA_Z + WARP.distance;
       camera.fov = WARP.fov;
       camera.updateProjectionMatrix();
-      this.points.material.size = FACE_DOT_SIZE * camera.position.z / CAMERA_Z;
+      this.updateEntrance();
+      // Barely visible, so the browser sets up the layer before the fly-in instead of during it.
+      gsap.set(this.$refs.threeContainer, { opacity: WARP.warmOpacity });
+    },
+    updateEntrance() {
+      // Far away the dots pile up in the middle of the screen. Fade and grow them with
+      // how far they have spread (0 = one spot, 1 = full screen) so that never shows.
+      const camera = this._camera;
+      const halfHeight = (z, fov) => z * Math.tan(THREE.MathUtils.degToRad(fov / 2));
+      const spread = Math.min(1, halfHeight(CAMERA_Z, CAMERA_FOV) / halfHeight(camera.position.z, camera.fov));
+      const opacity = THREE.MathUtils.smoothstep(spread, WARP.reveal[0], WARP.reveal[1]);
+      gsap.set(this.$refs.threeContainer, { opacity: Math.max(WARP.warmOpacity, opacity) });
+      if (this.morphingToFace) return;
+      this.points.material.size = FACE_DOT_SIZE * camera.position.z / CAMERA_Z * Math.max(WARP.minDot, spread);
     },
     animateThreeContainer() {
       const camera = this._camera;
       // A late frame should slow the fly-in down slightly instead of making it jump ahead.
       gsap.ticker.lagSmoothing(50, 17);
-      gsap.set(this.$refs.threeContainer, { opacity: 1, delay: WARP.delay });
       gsap.to(camera, {
         fov: CAMERA_FOV,
         delay: WARP.delay,
@@ -820,14 +832,14 @@ export default {
         ease: 'expo.out',
         onUpdate: () => camera.updateProjectionMatrix()
       });
-      const material = this.points.material;
       gsap.to(camera.position, {
         z: CAMERA_Z,
         delay: WARP.delay,
         duration: WARP.duration,
         ease: 'expo.out',
-        onUpdate: () => { if (!this.morphingToFace) material.size = FACE_DOT_SIZE * camera.position.z / CAMERA_Z; },
+        onUpdate: () => this.updateEntrance(),
         onComplete: () => {
+          this.updateEntrance();
           gsap.ticker.lagSmoothing(500, 33);
           this._entranceDone();
         }
